@@ -1,7 +1,7 @@
 <p>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/brand/wordmark-on-dark.svg">
-    <img alt="flow-agent" src="assets/brand/wordmark.svg" width="280" height="48">
+    <img alt="flow-agent" src="assets/brand/wordmark.svg" width="282" height="48">
   </picture>
 </p>
 

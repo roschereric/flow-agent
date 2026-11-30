@@ -1,7 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" role="img" aria-labelledby="t">
-  <title id="t">flow-agent</title>
-  <!-- 48-unit grid. Client: origin point. Record: dimension line and arrowhead. Server: extension line. -->
-  <circle cx="9" cy="24" r="4.5" fill="#161513"/>
-  <path d="M9 22.75H25V19.5L39 24L25 28.5V25.25H9Z" fill="#C8390A"/>
-  <rect x="39" y="4" width="3" height="40" fill="#161513"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" role="img" aria-labelledby="t"><title id="t">flow-agent</title><path fill="#161513" fill-rule="evenodd" d="M6 6L42 6L42 22.5A19.5 19.5 0 0 0 22.5 42L6 42Z"/><circle fill="#C8390A" cx="36" cy="36" r="6"/></svg>

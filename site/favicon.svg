@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <style>.i{fill:#161513}.s{fill:#C8390A}@media (prefers-color-scheme:dark){.i{fill:#ECE8DF}.s{fill:#FF6B35}}</style>
+  <!-- small cut, 16-unit pixel grid: edges on whole pixels except the arrowhead diagonals -->
+  <circle class="i" cx="3" cy="8" r="2"/>
+  <path class="s" d="M5 7H7V5L12 8L7 11V9H5Z"/>
+  <rect class="i" x="12" y="1" width="2" height="14"/>
+</svg>

@@ -1,3 +1,10 @@
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/wordmark-on-dark.svg">
+    <img alt="flow-agent" src="assets/brand/wordmark.svg" width="280" height="48">
+  </picture>
+</p>
+
 # flow-agent
 
 A lightweight flow exporter for Linux servers. It watches the host's own network traffic, summarizes it into one
@@ -7,6 +14,8 @@ record per conversation (client → server) and exports the records over UDP, as
 **Current version: 0.4.0** · [package](releases/0.4.0/) · [user guide (EN)](docs/user-guide-0.4.0_en.html) ·
 [guía de usuario (ES)](docs/user-guide-0.4.0_es.html) · [operations reference for automation](docs/OPERATIONS.md) ·
 [Apache-2.0](LICENSE)
+
+Website: [roschereric.github.io/flow-agent](https://roschereric.github.io/flow-agent/)
 
 ## Why it exists
 

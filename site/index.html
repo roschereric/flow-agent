@@ -439,7 +439,7 @@ exporter.c.format    = sflow</code></pre>
 <section id="tested" aria-labelledby="tested-h">
   <div class="sec-head"><span class="num">07</span><h2 id="tested-h">What was tested, and what was not</h2></div>
   <div class="body">
-    <p>Everything below comes from disposable virtual machines with synthetic traffic and test receivers as collectors; the datagrams were checked with tshark as an independent decoder.</p>
+    <p>Everything below comes from disposable virtual machines with synthetic traffic, checked with tshark as an independent decoder, plus one lab round against a real flow collector.</p>
     <div class="cols" style="margin-top:20px">
       <div>
         <h3>Verified</h3>
@@ -448,13 +448,13 @@ exporter.c.format    = sflow</code></pre>
           <li>On each: install as a service, export decoded with no malformed datagram, restart, start after reboot, console report and an uninstall that leaves nothing behind.</li>
           <li>IPFIX, NetFlow v9 and sFlow v5, end to end.</li>
           <li>Upgrade from earlier versions with the configuration kept byte for byte.</li>
+          <li>A real commercial flow collector in a lab: 0.4.0, upgraded in place, exported 254 of 255 synthetic conversations client → server in all three formats; a second exporter got the same 748 records; a 7-minute cut of the collector path was logged without affecting the other exporter.</li>
         </ul>
       </div>
       <div>
         <h3>Not verified</h3>
         <ul class="checks open">
           <li>Physical production hosts. No test ran on one.</li>
-          <li>Version 0.4 against a real collector; it was checked against test receivers.</li>
           <li>IPv6 end to end. Implemented, off by default; not with the <code>ebpf</code> source.</li>
           <li>Native x86_64: every x86_64 run was emulated, so those results are functional, not performance.</li>
           <li>Sampling accuracy across the matrix kernels.</li>

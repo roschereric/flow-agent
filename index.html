@@ -4,9 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>flow-agent</title>
+<script>/* language: a stored choice wins; else a browser that prefers Spanish goes to site/es/; any doubt stays English */
+(function(){var t='site/';try{var l=localStorage.getItem('fa-lang'),p=navigator.languages&&navigator.languages[0]||navigator.language||'';
+if(l==='es'||(l!=='en'&&/^es(-|$)/i.test(p)))t='site/es/'}catch(e){}location.replace(t+location.hash)})();</script>
 <meta http-equiv="refresh" content="0; url=site/">
 <link rel="canonical" href="site/">
+<link rel="alternate" hreflang="en" href="https://roschereric.github.io/flow-agent/site/">
+<link rel="alternate" hreflang="es" href="https://roschereric.github.io/flow-agent/site/es/">
 <link rel="icon" href="site/favicon.svg" type="image/svg+xml">
 </head>
-<body><p><a href="site/">flow-agent</a></p></body>
+<body><p><a href="site/">flow-agent</a> · <a href="site/es/" hreflang="es" lang="es">en español</a></p></body>
 </html>

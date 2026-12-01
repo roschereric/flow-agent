@@ -15,7 +15,8 @@ record per conversation (client → server) and exports the records over UDP, as
 [guía de usuario (ES)](docs/user-guide-0.5.0_es.html) · [operations reference for automation](docs/OPERATIONS.md) ·
 [Apache-2.0](LICENSE)
 
-Website: [roschereric.github.io/flow-agent](https://roschereric.github.io/flow-agent/)
+Website: [roschereric.github.io/flow-agent](https://roschereric.github.io/flow-agent/), in English and in Spanish
+([sitio en español](https://roschereric.github.io/flow-agent/site/es/)).
 
 ## Why it exists
 

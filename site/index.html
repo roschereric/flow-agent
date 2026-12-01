@@ -15,6 +15,9 @@
 <link rel="icon" href="favicon.ico" sizes="32x32">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="alternate" hreflang="en" href="https://roschereric.github.io/flow-agent/site/">
+<link rel="alternate" hreflang="es" href="https://roschereric.github.io/flow-agent/site/es/">
+<link rel="alternate" hreflang="x-default" href="https://roschereric.github.io/flow-agent/site/">
 <style>
 @font-face{font-family:"Archivo";src:url(fonts/archivo.woff2) format("woff2");font-weight:400 700;font-stretch:75% 100%;font-display:swap}
 @font-face{font-family:"Plex Mono";src:url(fonts/IBMPlexMono-Regular.woff2) format("woff2");font-weight:400;font-display:swap}
@@ -66,6 +69,8 @@ nav a:hover{text-decoration:underline;text-decoration-color:var(--signal)}
 .theme-btn{display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:6px 12px;border:1.5px solid var(--ink);background:transparent;color:var(--ink);font:500 13px/1 var(--mono);letter-spacing:.02em;cursor:pointer}
 .theme-btn:hover{border-color:var(--signal)}
 .theme-btn svg{width:15px;height:15px}
+.lang-btn,.lang-btn:hover{text-decoration:none}
+.lang-btn b{font-weight:500;text-decoration:underline;text-decoration-color:var(--signal);text-decoration-thickness:2px;text-underline-offset:.25em}
 .navwrap{display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px}
 
 /* hero */
@@ -201,6 +206,9 @@ footer{padding:40px 0 56px}
 }
 </style>
 <script>(function(){try{var t=localStorage.getItem('fa-theme')||localStorage.getItem('fa-guide-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}})();</script>
+<script>/* language: a stored choice wins; else a browser that prefers Spanish goes to es/; any doubt stays English */
+(function(){try{if(/[?&]lang=en(&|$)/.test(location.search))return;var l=localStorage.getItem('fa-lang');if(l==='en')return;
+var p=navigator.languages&&navigator.languages[0]||navigator.language||'';if(l==='es'||/^es(-|$)/i.test(p))location.replace('es/'+location.hash)}catch(e){}})();</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -223,6 +231,7 @@ footer{padding:40px 0 56px}
     </ul>
   </nav>
   <button id="theme" class="theme-btn" type="button" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5A6.5 6.5 0 0 1 8 14.5Z" fill="currentColor"/></svg>Light / dark</button>
+  <a id="lang" class="theme-btn lang-btn" href="es/" hreflang="es" lang="es" aria-label="Español"><b>EN</b>/<span>ES</span></a>
   </div>
 </header>
 
@@ -502,6 +511,7 @@ exporter.c.format    = sflow</code></pre>
     sync();
   });
 })();
+(function(){var a=document.getElementById('lang');if(a)a.addEventListener('click',function(){try{localStorage.setItem('fa-lang',a.hreflang)}catch(e){}})})();
 </script>
 </body>
 </html>

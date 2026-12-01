@@ -436,37 +436,8 @@ exporter.c.format    = sflow</code></pre>
   </div>
 </section>
 
-<section id="tested" aria-labelledby="tested-h">
-  <div class="sec-head"><span class="num">07</span><h2 id="tested-h">What was tested, and what was not</h2></div>
-  <div class="body">
-    <p>Everything below comes from disposable virtual machines with synthetic traffic, checked with tshark as an independent decoder, plus one lab round against a real flow collector.</p>
-    <div class="cols" style="margin-top:20px">
-      <div>
-        <h3>Verified</h3>
-        <ul class="checks">
-          <li>Kernels 2.6.32 to 6.8: SLES 11 SP3 and SP4 (kernel 3.0, SysV), CentOS 6 and 7, openEuler 20.03, 22.03 and 24.03 (including aarch64 with 64 KB pages), openSUSE Leap 15, Rocky 9, Ubuntu 14.04 to 24.04, Debian 9 and 12.</li>
-          <li>On each: install as a service, export decoded with no malformed datagram, restart, start after reboot, console report and an uninstall that leaves nothing behind.</li>
-          <li>IPFIX, NetFlow v9 and sFlow v5, end to end.</li>
-          <li>Upgrade from earlier versions with the configuration kept byte for byte.</li>
-          <li>A real commercial flow collector in a lab: 0.4.0, upgraded in place, exported 254 of 255 synthetic conversations client → server in all three formats; a second exporter got the same 748 records; a 7-minute cut of the collector path was logged without affecting the other exporter.</li>
-        </ul>
-      </div>
-      <div>
-        <h3>Not verified</h3>
-        <ul class="checks open">
-          <li>Physical production hosts. No test ran on one.</li>
-          <li>IPv6 end to end. Implemented, off by default; not with the <code>ebpf</code> source.</li>
-          <li>Native x86_64: every x86_64 run was emulated, so those results are functional, not performance.</li>
-          <li>Sampling accuracy across the matrix kernels.</li>
-        </ul>
-      </div>
-    </div>
-    <p class="note" style="margin-top:20px">The full list, with limits by design, is in the user guide: <a href="../docs/user-guide-0.4.0_en.html#untested">10. Limits and what was not tested</a>.</p>
-  </div>
-</section>
-
 <section id="docs" aria-labelledby="docs-h">
-  <div class="sec-head"><span class="num">08</span><h2 id="docs-h">Documentation</h2></div>
+  <div class="sec-head"><span class="num">07</span><h2 id="docs-h">Documentation</h2></div>
   <div class="body">
     <div class="docs">
       <a href="../docs/user-guide-0.4.0_en.html"><span class="pnum">EN · HTML</span><h3>User guide</h3><p>Requirements, installation, every configuration key, formats, commands, startup checks, console, security, troubleshooting, limits.</p></a>

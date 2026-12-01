@@ -1,16 +1,18 @@
-# flow-agent 0.4.0: operations reference
+# flow-agent 0.5.0: operations reference
 
 A precise description of what flow-agent does and how to operate it, written to be processed by a program or an
-automated operator as much as by a person. Every value here was checked against the source code of version 0.4.0.
+automated operator as much as by a person. Every value here was checked against the source code of version 0.5.0 (`v0.5-update`, commit 9a4ada56).
 Where the sample configuration or another document says something different, this file follows the code.
+Startup checks are named by what they look at; their identifier (C01 to C20), the one every `check` line carries, is
+given in parentheses for searching, and section 6 lists them all.
 
-Conventions: `$PKG` is the unpacked package directory (for example `/opt/flow-agent-0.4.0`); the install directory
+Conventions: `$PKG` is the unpacked package directory (for example `/opt/flow-agent-0.5.0`); the install directory
 is always `/opt/flow-agent`. All commands run as root unless stated otherwise.
 
 ## 1. What it does and what it never does
 
-flow-agent observes the TCP and UDP traffic of the host it runs on, aggregates it into one record per conversation
-(client -> server:port/protocol) and exports the records over UDP to 1 to 4 collectors as IPFIX, NetFlow v9 or
+flow-agent observes the TCP, UDP and ICMP traffic of the host it runs on (multicast and broadcast included, from
+0.5), aggregates it into one record per conversation (client -> server:port/protocol) and exports the records over UDP to 1 to 4 collectors as IPFIX, NetFlow v9 or
 sFlow v5. One static binary (musl libc linked in), one process, one thread.
 
 It never: loads kernel modules; changes sysctl settings (one opt-in exception below); changes firewall rules,
@@ -28,15 +30,20 @@ The one exception: connection accounting, `net.netfilter.nf_conntrack_acct`, set
 | `/opt/flow-agent/flow-agent` | installer, console update | root, 755 | agent binary |
 | `/opt/flow-agent/flow-agent.prev` | installer (upgrade), console update | root | previous agent binary |
 | `/opt/flow-agent/flow-agent-tui` | installer, console update | root, 755 | console binary |
+| `/opt/flow-agent/flow-agent-fetch` | installer, console update | root, 755 | downloader of updates for the console (0.5); never run as root |
+| `/opt/flow-agent/run/flow-agent.service.prev`, `flow-agent.init.prev` | installer (upgrade) | root | the unit or init script before the upgrade, put back if the upgrade rolls back |
 | `/opt/flow-agent/flow-agent.conf` | installer (only if absent), console save | root, 644 | configuration |
 | `/opt/flow-agent/log/` | installer creates; agent writes | the `user` account (root if none), 755 | `flow-agent.log`, `flow-agent.log.1`..`.N`, `status` |
 | `/opt/flow-agent/run/` (`state.dir`) | installer, agent as root | root, 0700 when the agent creates it | `accounting.previous`; `flow-agent.pid` (SysV script) |
-| `/opt/flow-agent/updates/` | installer | root, 700 | where new packages are unpacked for the console |
+| `/opt/flow-agent/updates/` | installer | root, 700 | where new packages are unpacked for the console; `update fetch` leaves verified ones there (`.incoming/` while it downloads) |
+| `/opt/flow-agent/update.conf` | installer (when missing), console `proxy set/reset` | root, 644 | update source, proxy, `ca_file` (0.5; the agent never reads it) |
+| `<state.dir>/update-status` | console `update check` | root, 644 | result of the last search, read by the startup check of updates (C19) and the status key `update` (0.5) |
+| `<state.dir>/revoked-keys` | console (`update check/fetch`, `update FILE`, `revoked import`) | root, 644 | release keys revoked by a signed list; only grows (0.5) |
 | `/opt/flow-agent/backup/` | console | root, 700 | `flow-agent.conf.<UTC time>`, last 10 |
 | `/opt/flow-agent/diag/` | console | root; files 600 | diagnostic bundles, last 5 |
 | `/etc/systemd/system/flow-agent.service` | installer (systemd hosts) | root, 644 | unit |
 | `/etc/init.d/flow-agent` + boot links | installer (SysV hosts), via `chkconfig`, `insserv` or `update-rc.d` | root, 755 | init script |
-| `/etc/systemd/system/flow-agent.service.d/ebpf.conf` | never written by the installer; the operator may add it (section 3.6); removed by `--uninstall` | root | capability drop-in |
+| `/etc/systemd/system/flow-agent.service.d/ebpf.conf` | installer (systemd hosts), only when `capture.sources` includes `ebpf` (0.5; section 3.6); removed by a later `--install` without `ebpf` if the installer wrote it, and by `--uninstall` | root, 644 | capability drop-in for the `ebpf` source |
 | `net.netfilter.nf_conntrack_acct` | agent, only on request | kernel setting | 0 -> 1 |
 
 No user is created. No cron, logrotate, syslog or `/etc/inittab` entry is added.
@@ -46,43 +53,45 @@ No user is created. No cron, logrotate, syslog or `/etc/inittab` entry is added.
 | Item | Requirement |
 |---|---|
 | Architecture | `x86_64` or `aarch64` (`uname -m`); others: installer exits 3, nothing changed |
-| Kernel | Linux; check C01 warns below 3.2. Ran on 2.6.32, 3.0, 3.10, 3.13, 4.4, 4.9, 4.19, 5.10, 5.14, 5.15, 6.1, 6.4, 6.6, 6.8 |
+| Kernel | Linux; the kernel check (C01) warns below 3.2. The 0.4.0 matrix ran on 2.6.32, 3.0, 3.10, 3.13, 4.4, 4.9, 4.19, 5.10, 5.14, 5.15, 6.1, 6.4, 6.6, 6.8 (the 0.5.0 matrix is in its release gate) |
 | Init | systemd (unit written for 219+) or SysV `/etc/init.d` with `chkconfig`, `insserv` or `update-rc.d` for boot start |
 | Installer | bash 3.2+; `sha256sum` optional |
 | Libraries, interpreters | none |
-| Network | outbound UDP to each collector; nothing inbound |
-| Disk | ~0.6 MB per binary; log at most `log.max_kb` x (`log.keep` + 1) (4 MB by default) |
+| Network | outbound UDP to each collector; nothing inbound. Only for the console's search for updates, on request: outbound HTTPS to the `source` of `update.conf` (default `raw.githubusercontent.com:443`), directly or only through the configured HTTP proxy |
+| Disk | agent and console 0.7-0.8 MB each, `flow-agent-fetch` 1.2-1.4 MB; log at most `log.max_kb` x (`log.keep` + 1) (4 MB by default) |
 | Mount | the package must be unpacked on an exec-capable file system (`/opt`) |
 
 ### Per source
 
-| Source | Reads | Needs | Counts packets/bytes | Check |
+| Source | Reads | Needs | Counts packets/bytes | Startup check |
 |---|---|---|---|---|
-| `sockets` | `/proc/net/tcp` every `capture.snapshot_interval` | `/proc` | no; established TCP only | C04 |
-| `conntrack` | `/proc/net/nf_conntrack` or `/proc/net/ip_conntrack` every `capture.conntrack_interval` | host already tracks connections; root at start (file opened before the privilege drop) | only with `nf_conntrack_acct = 1` | C15 |
-| `packets` | AF_PACKET socket with a classic BPF filter, first 128 bytes per packet | root at start (CAP_NET_RAW) | `profile = full`: yes; `light`: TCP openings and UDP only | C02, C03 |
-| `ebpf` | eBPF socket filter on the agent's own socket, map read once per cycle | kernel with eBPF socket filters (loaded on 4.4+ in tests; not on CentOS 7 3.10); root at start; CAP_BPF (5.8+) or CAP_SYS_ADMIN under systemd (section 3.6); IPv4 only | yes, exact | C16 |
+| `sockets` | `/proc/net/tcp` every `capture.snapshot_interval` | `/proc` | no; established TCP only (no UDP, no ICMP) | sockets source (C04) |
+| `conntrack` | `/proc/net/nf_conntrack` or `/proc/net/ip_conntrack` every `capture.conntrack_interval` | host already tracks connections; root at start (file opened before the privilege drop) | only with `nf_conntrack_acct = 1`; sees TCP, UDP and the ICMP echoes the kernel tracks | conntrack source (C15) |
+| `packets` | AF_PACKET socket with a classic BPF filter, first 128 bytes per packet | root at start (CAP_NET_RAW) | `profile = full`: yes; `light`: TCP openings, UDP and ICMP only | privileges (C02), packets source (C03) |
+| `ebpf` | eBPF socket filter on the agent's own socket, map read once per cycle | kernel with eBPF socket filters (loaded on 4.4+ in tests; not on CentOS 7 3.10); root at start; under systemd CAP_BPF and CAP_PERFMON (5.8+) or CAP_SYS_ADMIN, from the drop-in of section 3.6; IPv4 only (no ICMPv6) | yes, exact; never sampled | ebpf source (C16) |
 
 Selection is by trial, never by distribution name: each listed source is opened; failures are reported by their
 check. If none opens, the agent exits 2 (`no capture source available`). When `ebpf` loads, a listed `packets` source
 is not used and `conntrack` reports presence only; when `packets` is open, `conntrack` reports presence only.
 
-### Sampling support (`capture.sampling` > 1, experimental)
+### Sampling support (`capture.sampling` > 1)
 
 | Source | Mechanism | Kernel |
 |---|---|---|
-| `packets` | classic BPF `SKF_AD_RANDOM`, tested at start on a private local socket pair | 3.16+ |
-| `ebpf` | `bpf_get_prandom_u32`; if refused, the program loads unsampled | 4.1+ |
+| `packets` with `capture.profile = full` | classic BPF `SKF_AD_RANDOM`, tested at start on a private local socket pair | 3.16+ |
+| `packets` with `light` | not applied: light reads only TCP openings, UDP and ICMP, never sampled | - |
+| `ebpf` | not applied (0.5): it counts every packet in the kernel without copying it | - |
 | `sockets`, `conntrack` | not applicable (tables) | - |
 
-Without support the agent starts anyway with every packet counted and C18 warns.
+Where it is not applied the agent counts every packet; the startup check of sampling (C18) says why: a warning when
+the kernel lacks the extension or the test could not run (it names the real cause), information otherwise.
 
 ## 3. Installation, upgrade and uninstall (`install.sh`)
 
 ### 3.1 Options
 
 ```
-bash install.sh [--check | --install [--collector HOST:PORT] [--sources LIST] [--no-start] | --uninstall | --status]
+bash install.sh [--check | --install [--collector HOST:PORT] [--sources LIST] [--proxy-server [http://]HOST:PORT] [--no-start] | --uninstall | --status]
 ```
 
 | Option | Effect | Changes the host |
@@ -90,9 +99,10 @@ bash install.sh [--check | --install [--collector HOST:PORT] [--sources LIST] [-
 | `--check` (default) | read-only report: arch, kernel, init, install state, free space, `flow-agent check` with the installed config if present, else the package's; detects a noexec package directory | no |
 | `--install` | install or upgrade | yes |
 | `--collector HOST:PORT` | with `--install`: sets `collector` in a **new** config only. Must match `^([A-Za-z0-9._-]+\|\[[0-9A-Fa-f:.]+\]):[0-9]{1,5}$` | new config only |
-| `--sources LIST` | with `--install`: sets `capture.sources` in a **new** config only. Accepts `packets`, `sockets`, `conntrack` (comma separated); `ebpf` is rejected (rc 2) | new config only |
+| `--sources LIST` | with `--install`: sets `capture.sources` in a **new** config only. Accepts `packets`, `sockets`, `conntrack`, `ebpf` (comma separated; `ebpf` since 0.5, with the drop-in of section 3.6); anything else: rc 2 | new config only |
+| `--proxy-server [http://]HOST:PORT` | with `--install` (0.5): writes `proxy` in a **new** `update.conf` only (an existing one: `--proxy-server ignored: ... use flow-agent-tui proxy set`). Port required; `https://` and `user:password@` rejected (rc 2) | new `update.conf` only |
 | `--no-start` | with `--install`: install and enable, do not start | yes |
-| `--status` | service status, `flow-agent status`, counters line, last 5 log lines | no |
+| `--status` | service status, `flow-agent status`, counters line, `update:` line (0.5: the last `update check`, from `<state.dir>/update-status`), last 5 log lines | no |
 | `--uninstall` | remove everything | yes |
 | `-h`, `--help` | usage, exit 0 | no |
 
@@ -101,37 +111,63 @@ bash install.sh [--check | --install [--collector HOST:PORT] [--sources LIST] [-
 ### 3.2 `--install`, step by step
 
 1. Require root; detect init (`systemd` if systemd runs, else `sysv` if `/etc/init.d` exists, else `unknown` -> rc 3).
-2. Check that the package files exist; verify them against `SHA256SUMS` (if `sha256sum` is missing: warn and go on).
-   Any mismatch: rc 2, nothing changed.
-3. If `/opt/flow-agent/flow-agent` exists (upgrade): note whether the service runs; copy it to `flow-agent.prev`.
+2. Check that the package files exist; copy them once into a directory only root can write
+   (`/opt/flow-agent/run/pkg.XXXXXX`, mode 700, removed at the end; it prints `package copied to ... (root
+   only)`) and use only that copy from then on: the signature, `SHA256SUMS`, the trial run and the installation read
+   the same bytes, even if the unpacked package is changed meanwhile (0.5). Refuse (rc 2, nothing changed) when
+   `/opt/flow-agent` or its `run/` is a link, not root's or writable by others. Verify the copy against `SHA256SUMS`
+   (if `sha256sum` is missing: warn and go on). Any mismatch: rc 2, nothing changed.
+3. If `/opt/flow-agent/flow-agent` exists (upgrade): note whether the service runs; have the installed console
+   verify the package signature (`flow-agent-tui verify $PKG`: refused -> rc 2, nothing changed; a console older
+   than 0.5, or none, cannot verify: say so and rely on `SHA256SUMS`); copy the new binary to `flow-agent.new` and
+   run `flow-agent.new check --config` on the existing configuration (exit 78 -> rc 2, nothing changed); copy the
+   installed binary to `flow-agent.prev`. First installation: say that the signature is not verified on the host
+   (verify it on a workstation, section 3.6).
 4. Create `/opt/flow-agent/log` and `/opt/flow-agent/run`; install the agent (copy then rename) and, if present,
-   the console; create `/opt/flow-agent/updates` (700).
+   the console and the downloader; create `/opt/flow-agent/updates` (700).
 5. Configuration: if `/opt/flow-agent/flow-agent.conf` exists it is **kept unchanged** (`--collector`/`--sources`
    ignored with a message). Otherwise the package's file is copied, `--collector`/`--sources` applied, and the
    `user = ...` line commented out if that user does not exist.
 6. `chown` the `log/` directory (not recursively) to `user`, or to root if there is none.
-7. Install the unit (`systemctl daemon-reload`) or the init script.
+7. Install the unit (`systemctl daemon-reload`) or the init script; on an upgrade the previous one is kept first as
+   `run/flow-agent.service.prev` or `run/flow-agent.init.prev`. systemd and a `capture.sources` with `ebpf`: write
+   the drop-in `ebpf.conf` of section 3.6 when there is none (an existing one is kept); without `ebpf`: remove a
+   drop-in the installer wrote (first line `# Written by install.sh ...`), never one the operator wrote.
 8. Run `flow-agent check --config /opt/flow-agent/flow-agent.conf`. Any `FAIL`: stop and disable, rc 4.
 9. If neither `collector` nor any `exporter.<name>.collector` is set: print how to start, rc 0 (not started).
 10. Enable at boot (systemd, or the first of `chkconfig`, `insserv`, `update-rc.d`); none or failure: rc 5 at the end.
 11. Unless `--no-start`: remove a stale status file, start (or restart on upgrade), wait for a fresh status file,
-    print the verdict.
+    print the verdict. Upgrade of a running service that does not come up: put `flow-agent.prev` and the kept unit
+    or script back, restart, print the verdict, rc 4 (`rolled back to <version>`). The console and the downloader
+    are not put back (they have no previous copy).
 
 ### 3.3 Upgrade
 
 Same command (`bash install.sh --install`). Preserved: `flow-agent.conf` (byte for byte), `log/`, `run/`
-(including `accounting.previous`), `backup/`, `diag/`, the `ebpf.conf` drop-in. Replaced: agent, console, unit or
-init script. The previous agent stays as `flow-agent.prev`. A 0.1.x, 0.2 or 0.3 configuration is valid in 0.4,
-reads the same and exports the same bytes. Keys new in 0.4 are absent from an upgraded file and take their
-built-in values (`capture.sampling = 1`, `export.ifindex = no`, `export.source` empty).
+(including `accounting.previous`), `backup/`, `diag/`, an `ebpf.conf` drop-in the operator wrote (the installer's
+own follows `capture.sources`, step 7). Replaced: agent, console, unit or
+init script. The previous agent stays as `flow-agent.prev`. A 0.1.x, 0.2, 0.3 or 0.4 configuration is valid in 0.5
+and reads the same (unit tests with the frozen sample configuration of each version). Keys newer than the file are
+absent and take their built-in values (`capture.sampling = 1`, `export.ifindex = no`, `export.source` empty,
+`capture.protocols = tcp,udp,icmp`, `capture.multicast = yes`): **an upgraded 0.4 file therefore reports ICMP,
+multicast and broadcast too**. To export exactly what 0.4 exported, add `capture.protocols = tcp,udp` and
+`capture.multicast = no` (section 4.2). The console's Config screen lists the missing keys and adds one on Enter.
 
-Console path (agent and console only, automatic roll back):
+Console path (agent, console and downloader; automatic roll back; signed packages only, from 0.5):
 
 ```
-tar -xzf flow-agent-0.4.0.tar.gz -C /opt/flow-agent/updates/
-/opt/flow-agent/flow-agent-tui update /opt/flow-agent/updates/flow-agent-0.4.0/flow-agent-$(uname -m)        # verify only
-/opt/flow-agent/flow-agent-tui update /opt/flow-agent/updates/flow-agent-0.4.0/flow-agent-$(uname -m) --yes  # install
+tar -xzf flow-agent-0.5.0.tar.gz -C /opt/flow-agent/updates/
+/opt/flow-agent/flow-agent-tui verify /opt/flow-agent/updates/flow-agent-0.5.0                                 # signature and checksums
+/opt/flow-agent/flow-agent-tui update /opt/flow-agent/updates/flow-agent-0.5.0/flow-agent-$(uname -m)        # verify only
+/opt/flow-agent/flow-agent-tui update /opt/flow-agent/updates/flow-agent-0.5.0/flow-agent-$(uname -m) --yes  # install
 ```
+
+A console older than 0.5 does not verify signatures and does not install the downloader: the first step to 0.5 is
+`bash install.sh --install` from a package verified on a workstation (section 3.6), or the console path followed by
+the same command again with the 0.5 console, which then installs only what is missing (the agent and
+`flow-agent.prev` are left alone when the same version is installed). An unsigned package (every one published
+before 0.5) is refused by a 0.5 console and installer with nothing changed. `rollback` refuses when the previous
+version rejects the current configuration.
 
 ### 3.4 Uninstall
 
@@ -151,9 +187,9 @@ echo 0 > /proc/sys/net/netfilter/nf_conntrack_acct && rm -f /opt/flow-agent/run/
 |---|---|
 | 0 | ok (`--install` with no collector: installed, not started) |
 | 1 | uninstall left something (or kept `/opt/flow-agent` because accounting could not be restored) |
-| 2 | usage, not root, package file missing or not matching `SHA256SUMS`: nothing changed |
+| 2 | usage, not root, package file missing or not matching `SHA256SUMS`, or (upgrade) the package signature refused by the installed console or the new version rejecting the configuration: nothing changed |
 | 3 | unsupported architecture or init system: nothing changed |
-| 4 | did not start, or a startup check FAILed: installed, stopped, not enabled |
+| 4 | did not start, or a startup check FAILed: installed, stopped, not enabled; upgrade of a running service that did not come up: rolled back to the previous version |
 | 5 | installed (and started unless `--no-start`) but not enabled at boot |
 
 `--check` exits 0 even when checks FAIL (it only reports); 3 for an unsupported architecture.
@@ -182,12 +218,23 @@ Example: `FLOW-AGENT-INVENTORY version=1 hostname=web01 kernel=5.14.0-427.el9.x8
 
 The verdict printed after a successful `--install` has the lines `running`, `exports to`, `source address`,
 `collector state`, one `exporter [<name>]` line per exporter (only when an exporter has a name or there are
-several), every C10 line of the last start, `start at boot`, and `counters:`.
+several), every line of the check of the collector's answer (C10) of the last start, `start at boot`, and `counters:`.
+`--status` adds an `update:` line (never looked / `X is available, installed Y` / the latest published / last search
+failed), from `<state.dir>/update-status`.
 
 ### 3.6 SHA256SUMS, noexec, systemd and SysV
 
-- `SHA256SUMS` lists the 9 package files. Verify with `sha256sum -c SHA256SUMS`; the installer does the same before
-  installing. A checksum proves integrity, not origin: compare the `.tar.gz` checksum with the published one.
+- `SHA256SUMS` lists the 12 package files (agent, console and downloader for each architecture, `flow-agent.conf`,
+  `update.conf`, `flow-agent.service`, `flow-agent.init`, `install.sh`, `README.txt`). Verify with `sha256sum -c SHA256SUMS`; the installer does the same before
+  installing. A checksum proves integrity, not origin.
+- From 0.5, `SHA256SUMS.minisig` signs that list (minisign, Ed25519, signed comment `flow-agent package <version>`).
+  Verify it on a workstation with minisign and the published public keys (`releases/minisign.pub` of the public
+  repository; the console embeds the same two), in the package directory:
+  `minisign -Vm SHA256SUMS -P RWRTZZKovOx/OCi1LNqKkk3vVdcUmncmm9e8uRq16V+yQOBTySNI6bwT` (current key
+  387FECBCA8926553; if minisign says the signature is by another key, use the next key 22DC25A9C2B390B0,
+  `RWSwkLPCqSXcInIFQe73wK3Csc89sFAywQBGoLyju/utl3W7QoGIci5a`); it must print
+  `Trusted comment: flow-agent package <version>`; then `sha256sum -c SHA256SUMS`. On an upgrade the installed console (0.5 or later) does it by itself; on a first
+  installation nothing on the host can, so verify the package before copying it.
 - noexec: binaries in a package unpacked on a noexec mount fail with code 126. `--check` detects it and prints
   `cp -pR <pkg> /opt/ && cd /opt/<name> && bash install.sh --check` (or the `tar` equivalent). `--install` from a
   noexec directory still works (it copies the binaries to `/opt/flow-agent`).
@@ -196,17 +243,27 @@ several), every C10 line of the last start, `start at boot`, and `counters:`.
   `StartLimitBurst=5`, `Nice=10`, `OOMScoreAdjust=500`, `CPUQuota=10%`, `MemoryLimit=64M`, `MemoryMax=64M`,
   `TasksMax=16`, `NoNewPrivileges=yes`, `ProtectSystem=full`, `ProtectHome=yes`, `PrivateTmp=yes`,
   `CapabilityBoundingSet=CAP_NET_RAW CAP_SETUID CAP_SETGID CAP_CHOWN CAP_DAC_OVERRIDE`.
-- The unit lacks CAP_BPF, so the `ebpf` source does not load under systemd until this drop-in is added:
+- The unit's bounding set has no eBPF capability: a host that does not use `ebpf` never gives the agent
+  CAP_SYS_ADMIN. Loading the program needs CAP_BPF and CAP_PERFMON (kernel 5.8+) or CAP_SYS_ADMIN (before 5.8).
+  Since 0.5 `install.sh --install` writes this drop-in when `capture.sources` includes `ebpf`
+  (`--sources ebpf,...` on a new configuration, or an existing configuration that lists it). After adding `ebpf`
+  later (by hand or in the console), run `bash install.sh --install` from the package again, or write it by hand,
+  as root (the same text README.txt gives):
 
 ```
 mkdir -p /etc/systemd/system/flow-agent.service.d
 cat > /etc/systemd/system/flow-agent.service.d/ebpf.conf <<'EOF'
 [Service]
+# Added to the unit's CapabilityBoundingSet (a second non-empty line adds, it does not replace).
+# CAP_BPF and CAP_PERFMON: kernel 5.8 and later. CAP_SYS_ADMIN: kernels before 5.8.
 CapabilityBoundingSet=CAP_BPF CAP_PERFMON CAP_SYS_ADMIN
 EOF
 systemctl daemon-reload
 systemctl restart flow-agent
 ```
+
+  The program is loaded as root before the switch to `user`; the worker keeps no capability. On 5.8+
+  `CAP_SYS_ADMIN` can be left out of the line. SysV hosts need nothing (the script starts the agent as root).
 
 - SysV script: `start|stop|restart|force-reload|status`; runs `flow-agent run --daemon --supervise --pidfile
   /opt/flow-agent/run/flow-agent.pid` as root; the supervisor restarts the worker with a delay of 60 s doubling to
@@ -225,13 +282,13 @@ systemctl restart flow-agent
   `<key>: '<v>' is not a number`, `<key>: <v> is outside <min>..<max>`, `<key>: expected yes or no, got '<v>'`,
   `unknown key '<key>'`.
 
-### 4.2 Global keys (34)
+### 4.2 Global keys (36)
 
 "Default" is the built-in value in the code. The sample file uses the same values except `user = nobody`.
 
 | Key | Type | Default | Range / values | Effect |
 |---|---|---|---|---|
-| `collector` | host:port | empty | name, IPv4 or `[IPv6]`, port 1-65535 | collector of exporter `default`; empty and no named exporter: `run` exits 78 |
+| `collector` | host:port | empty | name, IPv4 or `[IPv6]`, port 1-65535 (another port, or none: exit 78) | collector of exporter `default`; empty and no named exporter: `run` exits 78 |
 | `export.format` | enum | `ipfix` | `ipfix`, `netflow9`, `sflow` | format; inherited |
 | `export.interval` | int s | 60 | 10-3600 | export cycle for all exporters; active timeout |
 | `export.max_datagram` | int bytes | 1400 | 256-1472 | largest datagram; inherited |
@@ -240,9 +297,11 @@ systemctl restart flow-agent
 | `export.ifindex` | bool | no | | interface indexes in records (templates 258/259); inherited |
 | `export.source` | IP | empty | an address of this host | datagram source address; inherited |
 | `capture.sources` | list | `sockets,conntrack` | `packets`, `sockets`, `conntrack`, `ebpf`; at least one | sources |
-| `capture.profile` | enum | `light` | `light`, `full` | `packets`: light = TCP openings + UDP; full = all TCP/UDP headers |
+| `capture.profile` | enum | `light` | `light`, `full` | `packets`: light = TCP openings + UDP + ICMP; full = all TCP headers + UDP + ICMP |
 | `capture.direction` | enum | `both` | `both`, `in` | `in`: incoming packets only (`packets`, `ebpf`) |
-| `capture.udp` | bool | yes | | observe UDP |
+| `capture.udp` | bool | yes | | observe UDP (also needs `udp` in `capture.protocols`) |
+| `capture.protocols` | list | `tcp,udp,icmp` | `tcp`, `udp`, `icmp`; at least one | 0.5: protocols reported; `icmp` is ICMP and ICMPv6 (section 7.3). `tcp,udp` reports what 0.4 reported. Commented out in the sample file |
+| `capture.multicast` | bool | yes | | 0.5: multicast and broadcast, sent or received, as conversations from the sender to the group; `no`: only what this host sends, as any UDP (as 0.4). Commented out in the sample file |
 | `capture.ipv6` | bool | no | | observe IPv6 (not with `ebpf`) |
 | `capture.scope` | enum | `host` | `host`, `containers`, `all` | which flows are in scope |
 | `capture.loopback` | bool | no | | include loopback |
@@ -250,7 +309,7 @@ systemctl restart flow-agent
 | `capture.snapshot_interval` | int s | 60 | 30-86400 | `sockets` read period |
 | `capture.conntrack_interval` | int s | 20 | 5-3600 | `conntrack` pass period |
 | `capture.conntrack_max_lines` | int | 50000 | 1000-1000000 | lines read per pass |
-| `capture.sampling` | int | 1 | 1-65535 | experimental: keep 1 in N packets (section 4.5) |
+| `capture.sampling` | int | 1 | 1-65535 | count 1 in N TCP packets, switch-style (section 4.5) |
 | `conntrack.accounting` | enum | `keep` | `keep`, `enable` | `enable`: set `nf_conntrack_acct` to 1 at every start |
 | `flows.max` | int | 8192 | 64-1000000 | flow table size; overflow counted in `table_full` |
 | `limit.cpu_percent` | float | 5 | 0.5-50 | CPU budget, % of one core per 1 s window |
@@ -266,8 +325,16 @@ systemctl restart flow-agent
 | `log.level` | enum | `info` | `error`, `warn`, `info`, `debug` | log level |
 | `log.stats_interval` | int s | 300 | 10-86400 | statistics and status file period |
 
-Note: the sample file's comment on `limit.cooldown` describes it as the calm time before the capture level goes
-back up; in the code, going up needs a fixed 10 minutes of calm, and `limit.cooldown` is the pause length.
+Notes: from 0.5 a configuration without `capture.protocols` and `capture.multicast` reports ICMP, multicast and
+broadcast too (owner's decision: by default everything is reported). To keep exactly what 0.4 reported, set
+`capture.protocols = tcp,udp` and `capture.multicast = no`. The sample file ships both keys commented out, so a
+fresh 0.5 configuration still validates with the 0.4 binary (the console's `rollback` runs that check); once the
+operator writes either key, 0.4 refuses the file and `rollback` says so before changing anything.
+
+`limit.cooldown` is the length of the pause at the guard's last level (and of the `ebpf` unhooking); every
+other step back toward full capture needs a fixed 10 minutes of calm. The sample file sets `user = nobody`, the
+recommended account; without the line the agent stays root (the installer comments it out when the host has no
+such user).
 
 ### 4.3 Exporters
 
@@ -291,11 +358,11 @@ Rules (all exit 78):
 | `default` is reserved | `the name 'default' is reserved for the 'collector' key` |
 | known sub-key | `unknown key 'exporter.x.y' (collector, format, observation_domain, max_datagram, presence_packets, ifindex, source)` |
 | `.collector` present | `exporter.x: no exporter.x.collector (host:port): every exporter needs one` |
-| at most 4 including `collector` | `5 exporters ('collector' counts as one): at most 4` |
+| at most 4 including `collector` | `5 exporters ('collector' counts as one): at most 4`; a fifth `exporter.<name>` stops the reading at its line (0.5): `line N: exporter.e.collector: more than 4 exporters ('collector' counts as one): at most 4` |
 | no two with the same collector **string** and format | `exporters 'a' and 'b' both send ipfix to host:port` |
 | `source` is an IP | `exporter.x.source: '<v>' is not an IP address` |
-| at `run`: collector is host:port | `exporter.x.collector '<v>': expected host:port` |
-| at `run`: `source` is local and of the collector's family | C08 FAIL, then `exporter.x.source: source <ip> is not an address of this host` |
+| `collector` and `.collector` are host:port with a port 1-65535 (0.5: for every command; before, only `run` refused it and `check` gave a FAIL on the collector address) | `line N: exporter.x.collector: '<v>' is not host:port with a port 1..65535` |
+| at `run`: `source` is local and of the collector's family | FAIL in the check of the route to the collector (C08), then `exporter.x.source: source <ip> is not an address of this host` |
 
 Inheritance is resolved after the whole file is read. Order: `default` first, then named exporters in order of
 first appearance. One flow table and one `export.interval` for all; each exporter has its own socket, encoder,
@@ -334,17 +401,67 @@ conntrack.accounting = enable
 log.stats_interval = 600
 ```
 
-### 4.5 Sampling (optional, experimental)
+### 4.5 Sampling (optional, switch-style)
 
-`capture.sampling = N` (default 1: every packet reported). The kernel keeps 1 in N packets at random for the
-`packets` and `ebpf` sources; packets and bytes are multiplied by N when they enter the table.
+`capture.sampling = N` (default 1: every packet counted, the templates and records of 0.4). From 0.5 it works as on
+a switch, without hiding any conversation:
 
-- The rate is **not** carried in the protocol: no `samplingInterval` (IPFIX 305/306), no `SAMPLING_INTERVAL`
-  (NetFlow v9 34), no options template; sFlow `sampling_rate` is the record's packet count, not N.
-- Whole short conversations are lost: a k-packet conversation is missed with probability (1 - 1/N)^k. With N = 10,
-  about 81 % of 2-packet conversations are missed.
-- Do not use it when every conversation must be seen.
-- A future version will report the rate in the protocol.
+- **Where:** only the `packets` source with `capture.profile = full`, on Linux 3.16 or later. With `light` (which
+  reads only TCP openings, UDP and ICMP), with `ebpf`, `sockets` or `conntrack`, nothing is sampled and every packet
+  is counted.
+- **What:** 1 in N TCP packets, at random. The kernel always passes TCP openings (SYN and SYN-ACK), UDP, ICMP,
+  multicast and broadcast, so every conversation is seen and oriented exactly; an opening is then counted only if
+  it wins its own draw in the agent, so every TCP packet counts with the same probability 1/N.
+- **How it is reported** (as the standards define it, the way a switch does): counters are raw (as counted). In IPFIX
+  and NetFlow v9 every record names its sampler in its last field (templates 260-263, used only while sampling is
+  applied): IPFIX selectorId (302), NetFlow v9 FLOW_SAMPLER_ID (48), 4 bytes. Sampler 1 is TCP, sampled at random
+  1 in N; sampler 2 is the rest (UDP, ICMP, groups and presence records), 1 in 1: exact. The sampler table travels
+  with the templates at every export, in the same datagram, as options template 264 with two records:
+  - IPFIX (RFC 7011, RFC 5476 section 6.5.2): Options Template Set (3), scope selectorId (302, 4 bytes), then
+    selectorAlgorithm (304, 2 bytes) = 4 (uniform probabilistic sampling) and samplingProbability (311, 8 bytes,
+    float64) = 1/N for sampler 1 and 1.0 for sampler 2.
+  - NetFlow v9 (RFC 3954 sections 6.1 and 6.2): Options Template FlowSet (1), scope System (type 1, 4 bytes, the
+    source ID), then FLOW_SAMPLER_ID (48, 4), FLOW_SAMPLER_MODE (49, 1) = 2 (random) and
+    FLOW_SAMPLER_RANDOM_INTERVAL (50, 4) = N for sampler 1 and 1 for sampler 2; 2 bytes of padding.
+  The collector looks up the record's sampler and multiplies. NetFlow v9 has no mode more precise than "random";
+  IANA equates it with IPFIX algorithm 3, while IPFIX uses 4, the exact one for a per-packet draw.
+- **sFlow (a limit):** sFlow has no sampler table and cannot be standard here: it carries packet samples, and the
+  table has already aggregated them into one record per conversation. It keeps `sampling_rate` = packets x N, one
+  sample per record (a record counted with 0 packets goes with rate 1 and length 0): totals come out right, but N
+  does not travel on its own and the rate changes from sample to sample. Whoever needs the standard report uses
+  IPFIX or NetFlow v9.
+- **Zero-packet records:** with N = 10 a TCP connection of 12 packets is counted with 0 packets about 28 % of the
+  time (0.9^12); the record is still sent. Set `export.presence_packets = 1` alongside (the startup check of sampling
+  suggests it): such a record then says 1 packet with sampler 2 (1 in 1). Some collectors drop records of 0 packets.
+- **Without `sockets` or `conntrack`:** an established TCP connection with few packets in an interval may be missing
+  from that interval (as with `light`); the startup check says so.
+- **Savings:** CPU is saved only on TCP data with the full profile; UDP, ICMP and openings cost as before, so the
+  default `light` profile gains nearly nothing.
+- **IPFIX sequence:** the two records of the sampler table are data records, so while sampling is applied the
+  sequence number advances by 2 more at every head and no longer matches `exported=` in the statistics line.
+  NetFlow v9 still counts datagrams (its header `count` includes the options template and its records).
+- **Accuracy measured** (`tests/e2e/run-sampling-lima.sh`, N = 10, x86_64 emulated, four saved runs in
+  `tests/e2e/results/0.5.0/e2e-sampling-x86_64-{1..4}`, of an earlier build that carried the rate in each record
+  instead of the sampler table; the draw and the counters are the same): 0 of 1000 conversations lost in the three
+  formats; a transfer of 165 000 to 214 000 packets within 1.8 % in packets and 2.2 % in bytes; the sum of 500 short
+  connections within 6.5 %. The layout with the sampler table was decoded by tshark without a VM
+  (`tests/e2e/sampler-tshark.sh`: 0 malformed, 0 sequence warnings, the table in every head, sampler 1 or 2 on every
+  record; `tests/e2e/results/0.5.0/sampler/`); the release gate runs with it are in the 0.5.0 validation report.
+- **Bursts above the receive queue (a limit, not a sampling error):** the counts are exact for what the agent
+  reads. A burst that arrives faster than the kernel receive queue of the agent's socket can hold is dropped by the
+  kernel in that queue, after the sampling filter, and the counters of that interval come out low. The queue is
+  capped by `net.core.rmem_max` (about 208 KB by default, whatever `capture.rcvbuf_kb` asks for); the startup check
+  of the packets source already warns when the kernel gave less than half of what was asked. The drops are counted
+  in `queue_drops` (stats line, stop line and status file, including the last partial interval) and the log warns
+  "packets are being dropped in the agent's own queue". It is the same guard as without sampling: raising
+  `net.core.rmem_max` is the administrator's decision (the agent never changes sysctl). A measurement of accuracy
+  with `queue_drops` above 0 is not valid: `tests/e2e/run-sampling-lima.sh` reports such a phase as "not valid for
+  measuring accuracy" instead of a sampling failure.
+- A collector that ignores the sampler table sees TCP counters N times lower. A collector that keeps a single rate
+  per exporter scales either UDP or TCP wrong, depending on which sampler record it takes.
+- **The collector of reference:** it accepted templates 260-263 when they carried the old per-record sampling
+  interval; the layout with the sampler id and options template 264 has **not been tested against it yet** (it is
+  the kind of template its parser had trouble with). With N = 1, the default, it receives nothing new.
 
 ## 5. CLI
 
@@ -367,22 +484,22 @@ exit 0).
 | `run` | the agent (log to `log.dir`) | log only | 0 clean stop; 78 config error; 2 no source; 3 RSS over `limit.rss_mb`; 1 daemonize failure |
 | `run --daemon` | forks, `setsid`, `chdir /` before running | - | as above |
 | `run --supervise` | parent restarts the worker (60 s doubling to 3600 s); stops on 0, 78 or a stop signal | - | worker's |
-| `run --pidfile FILE` | writes the pid; removed at exit. **A relative path writes nothing and gives no error** (after `--daemon` the cwd is `/`): use an absolute path | - | - |
+| `run --pidfile FILE` | writes the pid; removed at exit. A relative path is made absolute against the current directory before `--daemon` changes to `/` (0.5; before, it wrote nothing and said nothing). A pid file that cannot be written: `cannot write the pid file <path>: <error>` in the log (and on stderr without `--daemon`), and the agent does not start. Without `--supervise` the worker, once it switched to `user`, may not be allowed to remove the pid file at exit (a root directory); the SysV script uses `--supervise`, whose root supervisor removes it | - | 1 when the pid file cannot be written (with `--daemon` the command itself has already returned 0); 64 when a relative path has no current directory |
 | `check` | read-only checks; captures nothing | header (`flow-agent <v> check on <kernel>`, `config: ...`, the configuration summary) then one line per check | 1 if any FAIL, else 0; 78 config error |
-| `check --send-test` | also sends one template datagram per exporter and waits 1 s for an error (C10) | same | same |
-| `probe` | observes N s (5-3600, default 60; out-of-range values are clamped), exports nothing | flow table (`proto client server:port packets bytes`), then `observed ...`, `own cost: ...`, `conntrack source: ...`, `ebpf source: ...`, `sampling: ...` when relevant; log lines on stderr | 0 |
+| `check --send-test` | also sends one template datagram per exporter and waits 1 s for an error (the check of the collector's answer, C10) | same | same |
+| `probe` | observes N s (5-3600, default 60; out-of-range values are clamped), exports nothing | flow table (`proto client server:port packets bytes`; ICMP shown as `echo 8/0`, `unreachable 3/3`, `type T/C`), then `observed ...`, `own cost: ...`, `conntrack source: ...`, `ebpf source: ...`, `sampling: ...` when relevant; log lines on stderr | 0 |
 | `status` | prints the status file (first 64 lines, control characters replaced by `?`) then `fresh: updated N s ago, limit M s` or `stale: ...` / `not running (state=...)` | key=value lines | 0 running and fresh (updated within 2 x `log.stats_interval`); 3 otherwise or no file |
 | `inventory` | no config, no root | `version=1`, `hostname`, `os`, `kernel`, `arch`, `bridges`, `interfaces`, `ifindex=<name>:<index>,...` | 0 |
 | `accounting status` | | `available`, `current`, `previous`, connection count, table size, cost in KB | 0 |
 | `accounting enable` | 0 -> 1 after saving 0 in `state.dir/accounting.previous`; no-op if already 1 | message | 0 ok; 1 failed; 2 not root; 3 host does not track connections |
 | `accounting restore` | writes the saved value, deletes the file | message | 0 ok; nonzero on failure |
-| `version` | | `flow-agent 0.4.0` | 0 |
+| `version` | | `flow-agent 0.5.0` | 0 |
 
 ## 6. Startup checks
 
 Line format: `check <ID> <ok|info|warn|FAIL> <name>[ [<exporter>]]: <message>[ | do: <action>]`. Printed by `check`
-and logged at every start (FAIL as ERROR, warn as WARN). C07-C10 repeat per exporter, tagged when there are several
-or a named one.
+and logged at every start (FAIL as ERROR, warn as WARN). The four collector checks (C07 to C10) repeat per exporter,
+tagged when there are several or a named one. The ID column is the identifier printed in each line.
 
 | ID | Name | Condition | Level | Action |
 |---|---|---|---|---|
@@ -401,19 +518,25 @@ or a named one.
 | C13 | limits | a limit could not be applied | warn | read the message |
 | C14 | user | `user` does not exist | FAIL | create the user or remove `user` |
 | C15 | conntrack source | table unreadable, or larger than `capture.conntrack_max_lines` | warn (not configured / not tracked: info) | run as root; raise the limit |
-| C16 | ebpf source | cannot load (reason given, e.g. `lacks CAP_BPF`) | warn (not configured: info) | systemd drop-in; add `packets` |
+| C16 | ebpf source | cannot load (reason given, e.g. `lacks CAP_BPF`) | warn (not configured: info) | systemd: the drop-in of section 3.6 (`bash install.sh --install` writes it); add `packets` |
 | C17 | counters | `counters=none` | warn (`partial`: info) | accounting, `ebpf`, or `packets` + `full` |
-| C18 | sampling | `capture.sampling` > 1 not applicable in the kernel | warn (1, or table sources only: info; applied: ok); never FAIL | none needed; needs 3.16 (`packets`) / 4.1 (`ebpf`) |
+| C18 | sampling | `capture.sampling` > 1: applied to TCP by the `packets` source (ok, with the advice to set `export.presence_packets = 1`); not applied with `light` or `ebpf` or table sources (info, with the reason); the kernel lacks the extension, including a kernel that does not filter local sockets at all (2.6.32: named as a kernel older than 3.16, 0.5), or the test on a local socket pair could not run (warn, naming the real cause) | never FAIL | none needed to keep running; Linux 3.16 or later for sampling; if the test could not run, look for a security policy (seccomp, SELinux, AppArmor) |
+| C19 | update | what the last `flow-agent-tui update check` found, read from `<state.dir>/update-status` (no network; 1 KB at most, strict) | ok: installed is the latest published; info: never looked, a newer version (`X is available, installed Y`), last search failed, file not readable; never warn or FAIL | `flow-agent-tui update check` / `update fetch` |
+| C20 | protocols | what is reported (`capture.protocols`, `capture.multicast`) and which of the sources in use see ICMP (`packets` and `ebpf`: every message; `conntrack`: the echo requests the kernel tracks; `sockets`: none) | info; warn when ICMP is listed and no source in use sees it | add `conntrack`, `packets` or `ebpf`, or leave `icmp` out |
 
-Note: `flow-agent check` run by hand as root outside the systemd unit has every capability and may report C16 ok
-although the service cannot load `ebpf`. Trust the C16 line in the service's log.
+Note: `flow-agent check` run by hand as root outside the systemd unit has every capability and may report the check
+of the ebpf source as ok although the service cannot load `ebpf`. Trust that line (`check C16`) in the service's log.
 
 ## 7. Machine-readable output
 
 ### 7.1 Status file
 
-`<log.dir>/status`, `key=value`, rewritten atomically at start, every `log.stats_interval`, when local addresses
-change and at stop. Look keys up by name. Order:
+`<log.dir>/status`, `key=value`, rewritten atomically (`status.tmp`, then a rename) at start, every
+`log.stats_interval`, when local addresses change, when the state of a collector changes (0.5: right after the export
+cycle that changed it, only on the transition, so `collector_state` is never older than one `export.interval`) and at
+stop. A write that fails removes `status.tmp` (a full disk used to leave one of 0 bytes) and logs one WARN per cause
+(`cannot write the status file: ...`), then `the status file is written again` when it works. Look keys up by name.
+Order:
 
 | Key | Value |
 |---|---|
@@ -430,13 +553,15 @@ change and at stop. Look keys up by name. Order:
 | `packets` | packets read |
 | `exported` | records exported (several exporters: per cycle, the maximum over exporters, summed) |
 | `datagrams`, `send_errors` | totals (several exporters: sums) |
-| `queue_drops`, `table_full`, `out_of_scope` | drops in the agent's queue, flows dropped (table full), packets out of scope |
+| `queue_drops`, `table_full`, `out_of_scope` | drops in the agent's queue (0.5: the final status written at stop includes those of the last partial interval), flows dropped (table full), packets out of scope |
 | `cpu_pct`, `rss_kb` | own CPU (% of one core, last interval), resident memory |
 | `checks_fail`, `checks_warn` | counts at the last start |
 | `conntrack_lines`, `counters`, `ebpf_flows` | last conntrack pass lines; `ebpf`/`packets`/`conntrack`/`partial`/`none`; last eBPF map entries |
 | `exporter.<name>` | one per exporter incl. `default`: `<host:port> format=<f> ifindex=<yes\|no> state=<s> source=<ip> datagrams=<n> send_errors=<n> exported=<n> interval_datagrams=<n> interval_send_errors=<n> interval_exported=<n>` (interval = last complete `log.stats_interval`, 0 before the first) |
-| `sampling` | `<applied> requested=<N> source=<packets\|ebpf\|none> reason=<text, may be empty>` |
+| `sampling` | `<applied> requested=<N> source=<packets\|ebpf\|none> reason=<text, may be empty>`; 0.5 reasons: `the ebpf source counts every packet in the kernel and does not sample`, `capture.profile = light reads only TCP openings, UDP and ICMP, which are never sampled`, `the sources in use read tables and do not see packets`, or why the kernel test failed |
+| `protocols` | 0.5: `<capture.protocols as applied> multicast=<yes\|no>`, e.g. `tcp,udp,icmp multicast=yes` (UDP is left out when `capture.udp = no`) |
 | `bridges`, `interfaces` | as in `flow-agent inventory` |
+| `update` | 0.5, last key: `unknown` (no `update-status`, or no version in it), `current`, or the newer published version; read again at every write. A change to a newer version is also logged once: `update: X is available (installed Y)` |
 
 ### 7.2 Log
 
@@ -445,7 +570,7 @@ to 5> <message>`, levels `ERROR`, `WARN`, `INFO`, `DEBUG`. Newlines in messages 
 
 | Line | When |
 |---|---|
-| `flow-agent 0.4.0 starting on <kernel>: collector=... sources=...[ sampling=1/N] ... format=...` | start |
+| `flow-agent 0.5.0 starting on <kernel>: collector=... sources=...[ sampling=1/N] ... udp=.. ipv6=.. protocols=tcp,udp,icmp multicast=yes ... format=...` | start |
 | `check C..` | start |
 | `stats level=.. packets=.. unparsed=.. out_of_scope=.. flows=.. exported=.. datagrams=.. send_errors=.. queue_drops=.. table_full=.. throttled_s=.. cpu_pct=.. rss_kb=.. conntrack_lines=.. counters=.. ebpf_flows=..` | every `log.stats_interval` |
 | `stats collector[ [<name>]] state=<s> datagrams=<n> send_errors=<n> exported=<n> interval_s=<n> interval_datagrams=<n> interval_send_errors=<n> interval_exported=<n>` | every `log.stats_interval`, one per exporter, after the line above; no tag when `collector` is the only exporter |
@@ -457,12 +582,37 @@ to 5> <message>`, levels `ERROR`, `WARN`, `INFO`, `DEBUG`. Newlines in messages 
 | `local addresses changed: ...` | address change |
 | `the flow table is full (...)` / `the flow table has room again` | table full |
 | `resident memory <kb> KB is over the limit of <mb> MB: ...` | before exit 3 |
-| `flow-agent stopped: packets=.. exported=.. send_errors=..` | stop |
+| `flow-agent stopped: packets=.. exported=.. send_errors=.. queue_drops=..` | stop; `queue_drops` is the total since start, including the last partial interval (also in the final status file, 0.5) |
+| `log file <path> refused (<type>, <n> links, owner uid <uid>): moved to <path>.1 and a new log started; ...` | WARN, when the current log is not a plain file of the agent's (a link or a hard link planted there): set aside, never written into (0.5) |
+| `cannot write the status file: <error>; 'flow-agent status' reads it as stale until it can (said once per cause)` | WARN, once per cause (0.5) |
+| `the status file is written again` | INFO, after the line above |
+| `cannot write the pid file <path>: <error>; not started` | ERROR, `run --pidfile`, then exit 1 (0.5) |
 
 ### 7.3 Exported records
 
 One record per (client, server, server port, protocol) per export cycle; client = initiator. Source port = last
-client ephemeral port seen. TCP and UDP only. Each exporter sends its templates before its data every cycle.
+client ephemeral port seen. TCP, UDP and, from 0.5, ICMP and ICMPv6, multicast and broadcast (`capture.protocols`,
+`capture.multicast`). Each exporter sends its templates before its data every cycle; ICMP needs no other template.
+
+- **ICMP** (protocol 1, ICMPv6 58): source port 0; the destination port carries type x 256 + code, the convention of
+  network equipment. An echo request and its reply are one conversation from who asks: port 2048 (type 8) or, in
+  ICMPv6, 32768 (type 128); so are the old timestamp, information and address-mask pairs. Any other message
+  (destination unreachable, time exceeded, neighbor discovery ...) goes from who sends it to whom it is sent, with
+  its type and code, e.g. port unreachable = 771 (3 x 256 + 3). `flow-agent probe` shows them as `echo 8/0`,
+  `unreachable 3/3`. Never sampled.
+- **Multicast and broadcast** (224.0.0.0/4, ff00::/8, 255.255.255.255 and the broadcast address of each local IPv4
+  subnet): client = the sender, server = the group or broadcast address, server port = the UDP destination port.
+  In scope when this host sent it or received it on one of its interfaces (promiscuous mode is never on). A busy
+  segment adds one record per sender and group. Never sampled.
+- **Anycast** cannot be told from unicast on the host: an anycast address is reported as any other address.
+- **Several agents on one segment:** each agent reports the broadcasts and multicasts it receives (also groups it
+  did not join, when their datagrams reach its interfaces), so **the same conversation reaches the
+  collector once per agent of the segment**. The collector cannot tell they are the same. Where that is a nuisance,
+  `capture.multicast = no` on the hosts that need not report received groups (they still report what they send, as
+  any UDP).
+- **A collector that drops ICMP:** some collectors treat ICMP records (source port 0, type x 256 + code as the
+  destination port) as invalid data and **write a line in their log for every such record they receive**. For
+  such a collector set `capture.protocols = tcp,udp`.
 
 | Field | IPFIX IE (bytes) | NetFlow v9 type (bytes) | sFlow v5 (`flow_sample` + `sampled_ipv4`/`sampled_ipv6`) |
 |---|---|---|---|
@@ -472,9 +622,10 @@ client ephemeral port seen. TCP and UDP only. Each exporter sends its templates 
 | server port | 11 (2) | 11 (2) | dst_port |
 | protocol | 4 (1) | 4 (1) | protocol |
 | bytes | 1 octetDeltaCount (8) | 1 IN_BYTES (8) | length = average packet size |
-| packets | 2 packetDeltaCount (8) | 2 IN_PKTS (8) | `sampling_rate` = `sample_pool` = packets (min 1) |
+| packets | 2 packetDeltaCount (8) | 2 IN_PKTS (8) | `sampling_rate` = `sample_pool` = packets x the record's sampling N (min 1) |
 | start, end | 152, 153 milliseconds since epoch (8 each) | 22 FIRST_SWITCHED, 21 LAST_SWITCHED, sysUptime ms (4 each) | not carried |
 | with ifindex | 10 ingressInterface, 14 egressInterface (4 each), appended | 10, 14 (4 each), appended | `input`, `output`, `source_id` = type 0 + index |
+| with sampling applied (0.5) | 302 selectorId (4), last: 1 or 2 | 48 FLOW_SAMPLER_ID (4), last: 1 or 2 | in `sampling_rate` (above) |
 
 | Template ID (IPFIX and NetFlow v9) | Layout |
 |---|---|
@@ -482,9 +633,13 @@ client ephemeral port seen. TCP and UDP only. Each exporter sends its templates 
 | 257 | IPv6 (only with `capture.ipv6 = yes`) |
 | 258 | IPv4 + ifindex |
 | 259 | IPv6 + ifindex |
+| 260-263 | 256-259 + the sampler id (IPFIX 302, NetFlow v9 48) last; only while sampling is applied, for every record of the exporter |
+| 264 | options template of the sampler table (section 4.5); only while sampling is applied, with the templates, in every head (each export cycle, the collector answer check and `check --send-test`) |
 
-IPFIX: no padding, no options templates, sequence number counts records, observation domain =
-`observation_domain`. NetFlow v9: source ID = `observation_domain`; sysUptime wraps every 49.7 days. ifindex
+IPFIX: no padding; no options templates except 264 while sampling is applied; the sequence number counts data
+records, and the 2 records of the sampler table are data records, so while sampling is applied it advances by 2 at
+every template message (also those of the collector check C10 and `check --send-test`) and no longer matches the
+`exported=` count of the statistics line. Observation domain = `observation_domain`. NetFlow v9: source ID = `observation_domain`; sysUptime wraps every 49.7 days. ifindex
 direction: host is server -> ingress = interface, egress = 0; host is client -> ingress = 0, egress = interface;
 neither local -> ingress. Records without counts: 0 packets, 0 bytes (`presence_packets = 1`: 1 packet).
 
@@ -492,7 +647,8 @@ neither local -> ingress. Records without counts: 0 packets, 0 bytes (`presence_
 
 - **Start:** apply nice, `oom_score_adj` 500, address space cap; open `ebpf`, `packets`, `conntrack` as root;
   apply `conntrack.accounting = enable`; switch to `user` (setgroups, setgid, setuid; no capabilities kept);
-  open exporters; run checks (C10 sends one template message per exporter); write the status file. A configured
+  open exporters; run checks (the check of the collector's answer, C10, sends one template message per exporter);
+  write the status file. A configured
   `source` that is not local: exit 78.
 - **Export cycle** (every `export.interval`): drain the table; build the records once; for each exporter, send
   templates then data (paced: 1 ms pause every 20 datagrams); update per-exporter counters and collector state from
@@ -525,20 +681,79 @@ an exporter), 5 Update.
 | Troubleshoot `I` | `flow-agent inventory` |
 | Troubleshoot `a` / `A` | `flow-agent accounting status`, `enable` / `restore` |
 | Config save | writes `flow-agent.conf.new`, validates with `flow-agent check --config`, backup, atomic replace |
-| Update | `SHA256SUMS` next to the binary, `<new> version`, `<new> check --config`, replace, restart, wait up to 45 s for `state=running` with the new version, roll back otherwise |
+| Update | signed `SHA256SUMS` next to the binary (`SHA256SUMS.minisig`, release keys built into the console), `<new> version` (must be the signed version), `<new> check --config`, replace, restart, wait up to 45 s for `state=running` with the new version, roll back otherwise |
+| Roll back | `<prev> check --config` (refused on 78), swap, restart, verify |
 | Service keys `s`/`S`/`r` | `systemctl` or `/etc/init.d/flow-agent` |
 
 Scripted: `flow-agent-tui report` (exit 0 running and fresh, 3 otherwise), `bundle`, `update FILE [--yes]`,
-`rollback [--yes]`, `version`; option `--dir DIR`. Exit codes: 0 ok, 1 failed, 2 usage, 3 not running, 4 root
-needed. The Config screen lists only keys present in the file: on a host upgraded from 0.3, add
-`capture.sampling`, `export.ifindex` or `export.source` by hand before the console can edit them.
+`verify PACKAGE_DIR`, `update check` (exit 5: a newer version), `update fetch [VERSION]`, `proxy show|set|reset`, `revoked show|import DIR`,
+`rollback [--yes]`, `version`; option `--dir DIR`. Exit codes: 0 ok (or up to date), 1 failed, 2 usage, 3 not
+running, 4 root needed, 5 a newer version is available (`update check`). A file named `check` or `fetch` is given as
+`./check` or `./fetch`. Everything the console's commands print goes through the same filter of control characters
+as its screens (0.5): an escape sequence in `update.conf` or in a server's answer never reaches the terminal. A
+package without a signature is refused with "nothing changed" on the second line, the commands to verify it by hand
+and the public keys the console trusts (docs/SPEC-0.5.md 6.3). Status screen rows added in 0.5: Protocols (from the status key `protocols`) and Update
+(`current`, `unknown`, or the newer version, with "5 Update, d: download it"); the title bar of every screen shows
+`update X available` when the last search found one. Sampling row, when applied: `1 in N TCP packets counted, source
+packets` and underneath, in the words of the startup check of sampling, `TCP openings, UDP, ICMP, multicast and
+broadcast are always read` and `TCP exported as counted: sampler 1 = 1 in N (sFlow: in sampling_rate)`. Update
+screen (5): Source and, on the row underneath, Via (from `update.conf`: the source; `direct` or the proxy, and
+`ca_file`; two rows so that they fit 120 columns), Last search
+(when, via, result), keys `c` (`update check`, up to 40 s) and `d` (`update fetch`, asks for a version; empty = the
+newest), besides Enter, `f`, `b`, `R`. Config screen: `z` discards the working copy and reads the file again. The Config screen also lists the keys of this version that the file lacks (on a host upgraded from 0.3:
+`capture.sampling`, `export.ifindex`, `export.source`) with their built-in value; Enter adds one (0.5). A change
+made on disk while the screen has unsaved edits is never overwritten without asking (0.5).
+
+### 9.1 Updates over the network (0.5)
+
+Only on an operator command (`update check`, `update fetch`, keys `c` and `d` of screen 5): nothing is scheduled.
+A cron line for whoever wants a daily search (exit 5 = a newer version; the agent then shows it in its startup check of updates (C19), its status
+`update=` and one log line):
+
+```
+17 6 * * * root /opt/flow-agent/flow-agent-tui update check >/dev/null 2>&1
+```
+
+`/opt/flow-agent/update.conf` (root, 644, read by the console only; missing file = these defaults):
+
+```
+source  = https://raw.githubusercontent.com/roschereric/flow-agent/main    # or http(s)://mirror/path with the same tree
+proxy   =      # [http://]host:port; empty = direct; with a proxy, every connection goes through it, never directly
+ca_file =      # extra PEM roots (a proxy that inspects TLS); readable by the agent's user
+```
+
+Unknown keys are warned about and ignored. Change the proxy with `flow-agent-tui proxy set http://10.0.0.1:3128`,
+remove it with `flow-agent-tui proxy reset`, show everything with `flow-agent-tui proxy show`.
+
+The published tree: `releases/LATEST` (`version=`, `date=`) and `LATEST.minisig`; `releases/<v>/flow-agent-<v>.tar.gz`,
+`SHA256SUMS`, `SHA256SUMS.minisig`; `releases/minisign.pub`. An internal mirror copies that tree as it is: the
+signatures give the trust, so plain `http://` is enough.
+
+The downloader `/opt/flow-agent/flow-agent-fetch` runs as the agent's `user` (else `nobody`), never as root, with an
+empty environment (`http_proxy` and the like are ignored): HTTP/1.0 GET, `CONNECT` through the proxy for https, TLS
+1.2/1.3 validated against roots built into it plus `ca_file`. Exit codes: 0 ok, 2 usage or root, 3 connection or
+time, 4 proxy (refused, 407: no proxy authentication, allow this host's address on the proxy), 5 TLS (with a
+message about the clock when the certificate is not yet or no longer valid at this host's time: see the clock check, C11), 6 HTTP
+status other than 200, 7 too large. The proxy must allow this host to `raw.githubusercontent.com:443` (or the
+mirror). Tell the security team: a new binary that opens HTTPS from this host, on request.
+
+**Revoked keys.** `releases/REVOKED` (+ `.minisig`) lists release keys that must not be trusted any more; the
+console downloads and verifies it before `LATEST`, stores what it learns in `<state.dir>/revoked-keys` (it only
+grows) and refuses every signature by a revoked key, also for local packages. Without network: copy `REVOKED` and
+`REVOKED.minisig` next to the package (`update FILE` stores them first) or run `flow-agent-tui revoked import DIR`.
+`flow-agent-tui revoked show` lists the keys and their state. Key rotation and what happens if both keys are lost:
+`docs/SPEC-0.5.md` 4.6 (both lost: reinstall every host with `install.sh` from a package verified by other means).
+
+`update check` writes `<state.dir>/update-status` (`checked`, `result=available|current|failed`, `installed`,
+`latest`, `index_date`, `source`, `via`, `error`); a failure keeps the last `latest`. `update fetch [VERSION]`
+leaves `updates/flow-agent-<v>/`, verified, and prints the `update FILE --yes` command; it installs nothing.
 
 ## 10. Recipes
 
 ### Install with two collectors
 
 ```
-tar -xzf flow-agent-0.4.0.tar.gz -C /opt && cd /opt/flow-agent-0.4.0
+tar -xzf flow-agent-0.5.0.tar.gz -C /opt && cd /opt/flow-agent-0.5.0
 sha256sum -c SHA256SUMS
 bash install.sh --check
 bash install.sh --install --collector 192.0.2.10:4739 --no-start
@@ -566,25 +781,58 @@ Then confirm arrival at the collector (UDP gives no acknowledgement).
 1. `flow-agent status`: rc 3 -> agent not running or stale; read the log and `journalctl -u flow-agent`.
 2. `grep '^exporter\.' /opt/flow-agent/log/status`: `state=refused` (nothing listens on that port),
    `unreachable` (route/firewall on the path), `blocked` (local OUTPUT rule), `error` (other send error).
-3. `flow-agent check --send-test`: read C07 (resolution), C08 (route and source IP), C09 (MTU), C10 (rejection).
+3. `flow-agent check --send-test`: read the checks of the collector address (C07, resolution), of the route (C08,
+   route and source IP), of the MTU (C09) and of the collector's answer (C10, rejection).
 4. `state=ok` but nothing arrives: the collector filters exporters by source IP (register the `source=` value or set
    `export.source`), a firewall drops silently, or the collector's format or port differs from `format`.
-5. Records arrive with 0 packets: C17 `none`; enable accounting, add `ebpf`, or use `packets` with
-   `capture.profile = full`; or set `presence_packets = 1` if the collector drops zero-packet records.
+5. Records arrive with 0 packets: the check of counters (C17) says `none`; enable accounting, add `ebpf`, or use
+   `packets` with `capture.profile = full`; or set `presence_packets = 1` if the collector drops zero-packet records.
+6. The collector logs a discarded record for every ICMP record: set `capture.protocols = tcp,udp` (section 7.3).
+7. The same multicast or broadcast conversation arrives from several hosts: expected, one per agent of the segment
+   (section 7.3); `capture.multicast = no` where it is not wanted.
 
 ### Upgrade
 
 ```
-tar -xzf flow-agent-0.4.0.tar.gz -C /opt && cd /opt/flow-agent-0.4.0
+tar -xzf flow-agent-0.5.0.tar.gz -C /opt && cd /opt/flow-agent-0.5.0
 sha256sum -c SHA256SUMS
+/opt/flow-agent/flow-agent-tui verify /opt/flow-agent-0.5.0     # from a 0.5 console; the installer runs it too
 bash install.sh --install
 bash install.sh --status | tail -1
 ```
 
+### Look for an update, download it and install it (root)
+
+```
+/opt/flow-agent/flow-agent-tui proxy set http://10.0.0.1:3128      # only if the host goes out through a proxy
+/opt/flow-agent/flow-agent-tui update check; echo "rc=$?"          # rc=5: a newer signed version; 0: up to date; 1: failed
+/opt/flow-agent/flow-agent-tui update fetch                         # verified, unpacked in /opt/flow-agent/updates/flow-agent-<v>/
+/opt/flow-agent/flow-agent-tui update /opt/flow-agent/updates/flow-agent-<v>/flow-agent-$(uname -m) --yes
+/opt/flow-agent/flow-agent status; echo "rc=$?"                     # rc=0 and "fresh", version=<v>
+```
+
+Replace `<v>` with the version `update fetch` printed (it prints the complete command). If the unit or the init
+script of the package differ from the installed ones, the console prints the `install.sh` command that installs
+them.
+
+### Report exactly what 0.4 reported
+
+```
+cat >> /opt/flow-agent/flow-agent.conf <<'EOF'
+capture.protocols = tcp,udp
+capture.multicast = no
+EOF
+/opt/flow-agent/flow-agent check --config /opt/flow-agent/flow-agent.conf
+systemctl restart flow-agent            # SysV: /etc/init.d/flow-agent restart
+```
+
+After this the 0.4 binary refuses the file, so `flow-agent-tui rollback` to 0.4 refuses too (it says so before
+changing anything).
+
 ### Uninstall leaving the host clean
 
 ```
-cd /opt/flow-agent-0.4.0
+cd /opt/flow-agent-0.5.0
 bash install.sh --uninstall | tail -1        # expect rc=0; rc=1: run the printed restore command
 test ! -e /opt/flow-agent && test ! -e /etc/systemd/system/flow-agent.service && test ! -e /etc/init.d/flow-agent && echo clean
 ```
@@ -603,23 +851,31 @@ were not kept.
 
 ## 11. Known limits
 
-- TCP and UDP only; IPv6 implemented but off by default and not tested end to end; `ebpf` is IPv4 only.
+- TCP, UDP and ICMP; other protocols (SCTP, GRE ...) are not reported. IPv6 implemented but off by default; `ebpf`
+  is IPv4 only (no ICMPv6 there). The `sockets` source sees no ICMP; `conntrack` sees only the echo requests the
+  kernel tracks, not error messages, and not multicast the host did not join.
+- Some collectors drop multicast records or treat ICMP records as invalid data: such records may be discarded
+  there. `capture.protocols = tcp,udp` with `capture.multicast = no` sends only what 0.4 sent.
 - At most 4 exporters and a single `export.interval`. No retention for a collector that is down.
 - No encryption or authentication to the collector (UDP).
-- No options templates; interface indexes are not named in the records (`flow-agent inventory` lists them).
-- `capture.sampling` is experimental: the rate is not carried in the protocol and short conversations are lost.
-- The systemd unit lacks CAP_BPF: `ebpf` needs the drop-in under systemd.
-- `install.sh --sources` rejects `ebpf`.
-- `run --pidfile` with a relative path writes nothing and gives no error.
-- A file planted in `log/` that the agent rejects (a link as `flow-agent.log`, a `status.tmp`) is moved aside or
-  makes status writes fail without a warning; `flow-agent status` then reports stale while the agent runs.
+- No options templates except the sampler table (264) while sampling is applied; interface indexes are not named in
+  the records (`flow-agent inventory` lists them).
+- Sampling (TCP only, `packets` with `full`) saves little CPU, and its records need a collector that reads the
+  sampler table (IPFIX and NetFlow v9) and multiplies; sFlow carries only the product (no sampler table); a
+  collector with one rate per exporter scales UDP or TCP wrong. The sampler table has not been tested against the
+  collector of reference. Not tested on kernels 3.16-4.0.
+- The systemd unit itself has no eBPF capability: `ebpf` needs the drop-in that `install.sh --install` writes
+  when `capture.sources` lists it (section 3.6). After adding `ebpf` in the console, run the installer again or
+  write the drop-in by hand; `flow-agent check` run by hand as root cannot tell (it has every capability).
 - On kernels with 64 KB pages, resident memory may be under-reported, so `limit.rss_mb` may see less than the real
   usage; the systemd `MemoryMax` still applies.
-- A collector with an out-of-range port passes `flow-agent check` validation (C07 FAIL, exit 1, not 78), so the
-  console can save it; `run` then exits 78.
 - A connection that connection tracking picked up halfway may be reported reversed by the `conntrack` source.
 - Binaries are not position independent (no PIE).
-- Not tested: real production hosts, native x86_64 on kernels other than 5.14 (the old-kernel x86_64 systems of the
-  matrix ran emulated), sampling on kernels 3.16-4.0. Native x86_64 was tested on Rocky 9 (kernel 5.14, KVM):
-  end-to-end tests, installer, upgrade from 0.3.0 and cost. 0.4.0 was also tested in a lab against a real
-  commercial flow collector.
+- The installer's roll back puts the previous agent and unit or script back, not the console or the downloader
+  (there is no previous copy of them).
+- The network update has no proxy authentication and never goes direct when a proxy is set; nothing is scheduled.
+- Not tested: real production hosts; the 0.5.0 package against a real collector (only intermediate 0.5 builds, in a
+  lab: template 260 accepted, ICMP dropped with one log line per record, subnet broadcast shown, 255.255.255.255
+  and multicast not shown; those builds carried the rate in each record, not the sampler table); the sampler
+  table and the per-record sampler against a real collector, and whether it multiplies; native x86_64 performance;
+  sampling on kernels 3.16-4.0; the search for updates through a customer's real proxy (only a test proxy).

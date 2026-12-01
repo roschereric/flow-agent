@@ -201,7 +201,7 @@ footer{padding:40px 0 56px}
 <a class="skip" href="#main">Skip to content</a>
 <div class="sheet">
 
-<div class="strip" aria-hidden="true"><span>Datasheet · flow-agent 0.4.0</span><span>Linux · x86_64 · aarch64</span><span>Apache-2.0</span></div>
+<div class="strip" aria-hidden="true"><span>Datasheet · flow-agent 0.5.0</span><span>Linux · x86_64 · aarch64</span><span>Apache-2.0</span></div>
 
 <header class="top">
   <a href="./" aria-label="flow-agent, home">
@@ -229,9 +229,9 @@ footer{padding:40px 0 56px}
     <h1>Flow records from the server <em>itself</em>.</h1>
     <p class="lede">flow-agent watches the host's own traffic, writes one record per conversation, always client&nbsp;→&nbsp;server, and sends it over UDP as IPFIX, NetFlow&nbsp;v9 or sFlow to the collector you already have. It never changes the system.</p>
     <div class="actions">
-      <a class="btn solid" href="#download">Download 0.4.0</a>
+      <a class="btn solid" href="#download">Download 0.5.0</a>
       <a class="btn" href="#install">Quick start</a>
-      <a class="btn" href="../docs/user-guide-0.4.0_en.html">User guide</a>
+      <a class="btn" href="../docs/user-guide-0.5.0_en.html">User guide</a>
     </div>
   </div>
   <figure>
@@ -385,18 +385,19 @@ footer{padding:40px 0 56px}
     </div>
     <div style="margin-top:40px">
       <table class="spec">
-        <caption>Characteristics, version 0.4.0</caption>
+        <caption>Characteristics, version 0.5.0</caption>
         <thead><tr><th scope="col">Parameter</th><th scope="col">Value</th><th scope="col">Conditions</th></tr></thead>
         <tbody>
           <tr><th scope="row">Binary size</th><td class="v">≈ 0.7 MB</td><td>per architecture, static, x86_64 and aarch64</td></tr>
-          <tr><th scope="row">Resident memory</th><td class="v">768 KB</td><td>idle, default sources; measured in a VM, Rocky 9 aarch64</td></tr>
+          <tr><th scope="row">Resident memory</th><td class="v">≈ 0.8 MB</td><td>idle, default sources; measured in VMs</td></tr>
           <tr><th scope="row">CPU, idle</th><td class="v">&lt; 0.007 %</td><td>of one core, default sources, same VM</td></tr>
           <tr><th scope="row">CPU budget</th><td class="v">5 %</td><td>of one core per 1 s window, default; <code>limit.cpu_percent</code></td></tr>
           <tr><th scope="row">Processes · threads</th><td class="v">1 · 1</td><td></td></tr>
           <tr><th scope="row">Runtime dependencies</th><td class="v">0</td><td>C library linked in; no interpreter</td></tr>
+          <tr><th scope="row">Updates</th><td class="v">signed</td><td>checked and downloaded only on an operator command; two embedded keys, revocation list</td></tr>
           <tr><th scope="row">Inbound ports</th><td class="v">0</td><td>outbound UDP to each collector only</td></tr>
-          <tr><th scope="row">Protocols observed</th><td class="v">TCP, UDP</td><td>IPv4; IPv6 implemented, off by default</td></tr>
-          <tr><th scope="row">Kernels run</th><td class="v">2.6.32 – 6.8</td><td>in virtual machines; check C01 warns below 3.2</td></tr>
+          <tr><th scope="row">Protocols observed</th><td class="v">TCP, UDP, ICMP</td><td>plus multicast and broadcast, by default; IPv4; IPv6 implemented, off by default</td></tr>
+          <tr><th scope="row">Kernels run</th><td class="v">2.6.32 – 6.8</td><td>in virtual machines; the startup checks warn below 3.2</td></tr>
         </tbody>
       </table>
     </div>
@@ -407,7 +408,7 @@ footer{padding:40px 0 56px}
   <div class="sec-head"><span class="num">05</span><h2 id="install-h">Quick start</h2></div>
   <div class="body">
     <p>As root, on the server. Unpack in <code>/opt</code>, not in <code>/tmp</code>, <code>/var</code> or <code>/home</code>: hardened hosts mount those <code>noexec</code>. The first two commands only read.</p>
-<pre><code>tar -xzf flow-agent-0.4.0.tar.gz -C /opt &amp;&amp; cd /opt/flow-agent-0.4.0
+<pre><code>tar -xzf flow-agent-0.5.0.tar.gz -C /opt &amp;&amp; cd /opt/flow-agent-0.5.0
 sha256sum -c SHA256SUMS
 
 ./install.sh --check                                   <span class="c"># read-only: what works here; sends nothing</span>
@@ -441,12 +442,12 @@ exporter.c.format    = sflow</code></pre>
   <div class="body">
     <div class="dl">
       <div>
-        <div class="name">flow-agent-0.4.0.tar.gz</div>
-        <div class="meta">1.4 MB · agent and console for x86_64 and aarch64, installer, configuration, systemd unit, SysV script<br>sha256 a720c54ecc1412deee7a272ce4083d5cf5489dd8ac0f6469c85f8f7626b6cb81</div>
+        <div class="name">flow-agent-0.5.0.tar.gz</div>
+        <div class="meta">3.0 MB · agent, console and update downloader for x86_64 and aarch64, installer, configuration, systemd unit, SysV script, signature<br>sha256 d39e829d46ddcebdd91966ef6c1d8a09f96af3d6e9c26a6f8bf0944256d2af81</div>
       </div>
-      <a class="btn solid" href="https://github.com/roschereric/flow-agent/raw/main/releases/0.4.0/flow-agent-0.4.0.tar.gz">Download</a>
+      <a class="btn solid" href="https://github.com/roschereric/flow-agent/raw/main/releases/0.5.0/flow-agent-0.5.0.tar.gz">Download</a>
     </div>
-    <p class="note" style="margin-top:14px">Release folder and checksum file: <a href="https://github.com/roschereric/flow-agent/tree/main/releases/0.4.0">releases/0.4.0</a>. Verify after download with <code>sha256sum -c SHA256SUMS</code>.</p>
+    <p class="note" style="margin-top:14px">Release folder and checksum file: <a href="https://github.com/roschereric/flow-agent/tree/main/releases/0.5.0">releases/0.5.0</a>. Verify after download: <code>minisign -Vm SHA256SUMS -p minisign.pub</code> (the public key is in <a href="https://github.com/roschereric/flow-agent/blob/main/releases/minisign.pub">releases/minisign.pub</a>), then <code>sha256sum -c SHA256SUMS</code>.</p>
   </div>
 </section>
 
@@ -454,8 +455,8 @@ exporter.c.format    = sflow</code></pre>
   <div class="sec-head"><span class="num">07</span><h2 id="docs-h">Documentation</h2></div>
   <div class="body">
     <div class="docs">
-      <a href="../docs/user-guide-0.4.0_en.html"><span class="pnum">EN · HTML</span><h3>User guide</h3><p>Requirements, installation, every configuration key, formats, commands, startup checks, console, security, troubleshooting, limits.</p></a>
-      <a href="../docs/user-guide-0.4.0_es.html" hreflang="es"><span class="pnum">ES · HTML</span><h3 lang="es">Guía de usuario</h3><p lang="es">La misma guía, en español.</p></a>
+      <a href="../docs/user-guide-0.5.0_en.html"><span class="pnum">EN · HTML</span><h3>User guide</h3><p>Requirements, installation, every configuration key, formats, commands, startup checks, console, security, troubleshooting, limits.</p></a>
+      <a href="../docs/user-guide-0.5.0_es.html" hreflang="es"><span class="pnum">ES · HTML</span><h3 lang="es">Guía de usuario</h3><p lang="es">La misma guía, en español.</p></a>
       <a href="https://github.com/roschereric/flow-agent/blob/main/docs/OPERATIONS.md"><span class="pnum">EN · MARKDOWN</span><h3>Operations reference</h3><p>The complete behaviour in a precise, structured form, for people and automation that install, configure, verify or remove the agent.</p></a>
     </div>
   </div>
@@ -466,7 +467,7 @@ exporter.c.format    = sflow</code></pre>
 <footer>
   <div class="tblock">
     <div><span>Title</span><b>flow-agent</b></div>
-    <div><span>Rev</span><b>0.4.0</b></div>
+    <div><span>Rev</span><b>0.5.0</b></div>
     <div><span>Date</span><b>2026-11-30</b></div>
     <div><span>License</span><b><a href="https://github.com/roschereric/flow-agent/blob/main/LICENSE">Apache-2.0</a></b></div>
     <div><span>Source</span><b><a href="https://github.com/roschereric/flow-agent">GitHub</a></b></div>

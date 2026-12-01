@@ -11,8 +11,8 @@ A lightweight flow exporter for Linux servers. It watches the host's own network
 record per conversation (client → server) and exports the records over UDP, as **IPFIX**, **NetFlow v9** or
 **sFlow**, to any flow collector.
 
-**Current version: 0.4.0** · [package](releases/0.4.0/) · [user guide (EN)](docs/user-guide-0.4.0_en.html) ·
-[guía de usuario (ES)](docs/user-guide-0.4.0_es.html) · [operations reference for automation](docs/OPERATIONS.md) ·
+**Current version: 0.5.0** · [package](releases/0.5.0/) · [user guide (EN)](docs/user-guide-0.5.0_en.html) ·
+[guía de usuario (ES)](docs/user-guide-0.5.0_es.html) · [operations reference for automation](docs/OPERATIONS.md) ·
 [Apache-2.0](LICENSE)
 
 Website: [roschereric.github.io/flow-agent](https://roschereric.github.io/flow-agent/)
@@ -48,11 +48,12 @@ In this order, without exception:
 | | |
 |---|---|
 | **Sources** | `sockets` (established TCP connections), `conntrack` (the kernel's connection table), `packets` (packet headers through a kernel-side filter, opt-in), `ebpf` (per-flow counters in the kernel on the agent's own socket, opt-in, experimental). The default `sockets,conntrack` copies no traffic. |
-| **Records** | One per conversation, always client → server (the service port is the destination port), aggregated by client, server, service port and protocol. TCP and UDP. |
+| **Records** | One per conversation, always client → server (the service port is the destination port), aggregated by client, server, service port and protocol. TCP, UDP and ICMP (type and code in the destination port), plus multicast and broadcast; each can be turned off. |
 | **Formats** | IPFIX (default, absolute millisecond timestamps, fixed templates with standard IANA elements only), NetFlow v9, sFlow v5. |
 | **Exporters** | Up to 4 collectors at once, each with its own address, port, format, source address and options (`exporter.<name>.*`). |
-| **Optional** | Input/output interface index (`ifindex`), presence records, packet sampling in the kernel (`capture.sampling`, experimental: see the guide). |
-| **Startup checks** | C01–C18: what works on this host, which source address reaches each collector, what to do when something is missing. |
+| **Optional** | Input/output interface index (`ifindex`), presence records, packet sampling in the kernel (`capture.sampling`, off by default): only TCP data packets are drawn 1 in N, so no conversation is lost, and IPFIX and NetFlow v9 carry a sampler table in an options template, as the standard defines. |
+| **Signed updates** | The console accepts only packages signed with a key it trusts, and can look for and download new versions from `releases/` here or from a mirror, directly or only through a proxy. Keys can be revoked through a signed list. Nothing happens without an operator command. |
+| **Startup checks** | What works on this host, which source address reaches each collector, what to do when something is missing. |
 | **Operator console** | `flow-agent-tui`: status, configuration (including exporters), troubleshooting, inventory and in-place upgrade. |
 | **Installer** | `install.sh`: install, upgrade (configuration kept byte for byte), status and clean uninstall, with checksum verification and a machine-readable verdict line. systemd or SysV (chkconfig, insserv, update-rc.d). |
 
@@ -72,7 +73,7 @@ was and was not tested.
 As root, on the server. Unpack in `/opt`, not in `/tmp`, `/var` or `/home`: hardened hosts mount those `noexec`.
 
 ```
-tar -xzf flow-agent-0.4.0.tar.gz -C /opt && cd /opt/flow-agent-0.4.0
+tar -xzf flow-agent-0.5.0.tar.gz -C /opt && cd /opt/flow-agent-0.5.0
 sha256sum -c SHA256SUMS
 
 ./install.sh --check                                   # read-only: what works here; sends nothing
@@ -103,20 +104,21 @@ exporter.c.format    = sflow
 
 ## Package contents
 
-`releases/0.4.0/flow-agent-0.4.0.tar.gz` (sha256 in `releases/0.4.0/SHA256SUMS`):
+`releases/0.5.0/flow-agent-0.5.0.tar.gz` (sha256 in `releases/0.5.0/SHA256SUMS`, signed in `SHA256SUMS.minisig` with the key in `releases/minisign.pub`). Earlier versions stay in their own `releases/<version>/` folder; `releases/LATEST` names the current one.
 
 | File | |
 |---|---|
 | `flow-agent-x86_64`, `flow-agent-aarch64` | the agent, static |
 | `flow-agent-tui-x86_64`, `flow-agent-tui-aarch64` | the operator console, static |
+| `flow-agent-fetch-x86_64`, `flow-agent-fetch-aarch64` | the downloader the console uses for updates (TLS built in), static |
 | `install.sh` | installer (bash 3.2 or later) |
-| `flow-agent.conf` | configuration with every default, commented |
+| `flow-agent.conf`, `update.conf` | configuration with every default, commented; where updates come from and the proxy |
 | `flow-agent.service`, `flow-agent.init` | systemd unit and SysV init script |
-| `README.txt`, `SHA256SUMS` | short instructions and per-file checksums |
+| `README.txt`, `SHA256SUMS`, `SHA256SUMS.minisig` | short instructions, per-file checksums and their signature |
 
 ## Documentation
 
-- [User guide, English](docs/user-guide-0.4.0_en.html) and [Spanish](docs/user-guide-0.4.0_es.html):
+- [User guide, English](docs/user-guide-0.5.0_en.html) and [Spanish](docs/user-guide-0.5.0_es.html):
   requirements, installation, every configuration key, formats, commands, startup checks, console, security,
   troubleshooting and known limits. Self-contained HTML: download and open it.
 - [Operations reference](docs/OPERATIONS.md): the complete behaviour in a precise, structured form for people and

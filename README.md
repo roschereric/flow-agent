@@ -145,3 +145,5 @@ exporter.c.format    = sflow
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+<sub>flow-agent is an independent open-source project, offered as is under the Apache License 2.0. It is not a product of the vendors of the collectors or consoles it works with, and they do not provide support for it.</sub>

@@ -978,3 +978,7 @@ were not kept.
   and multicast not shown; those builds carried the rate in each record, not the sampler table); the sampler
   table and the per-record sampler against a real collector, and whether it multiplies; native x86_64 performance;
   sampling on kernels 3.16-4.0; the search for updates through a customer's real proxy (only a test proxy).
+
+---
+
+<sub>flow-agent is an independent open-source project, offered as is under the Apache License 2.0. It is not a product of the vendors of the collectors or consoles it works with, and they do not provide support for it.</sub>

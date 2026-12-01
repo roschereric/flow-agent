@@ -80,6 +80,7 @@ sha256sum -c SHA256SUMS
 ./flow-agent-$(uname -m) probe --seconds 60            # prints the flows it would export; exports nothing
 ./install.sh --install --collector 192.0.2.10:4739     # installs, checks, starts; prints the verdict
 ./install.sh --status                                  # service state, status file, last log lines
+./install.sh --status | grep '^FLOW-AGENT-INVENTORY'   # then register the host in the central console (below)
 /opt/flow-agent/flow-agent-tui                         # operator console
 
 ./install.sh --uninstall                               # stops and removes everything it installed
@@ -90,6 +91,23 @@ The last line of every `install.sh` run is machine-readable:
 ```
 FLOW-AGENT-RESULT action=install init=systemd arch=x86_64 state=running rc=0 collector=ok
 ```
+
+**Then register the host in the central console. This step is mandatory.** Some visibility or microsegmentation
+consoles behind the collector record only the flows of IP addresses that already exist in their inventory of hosts
+("workloads", managed or not): the flows of a host that is not registered reach the collector, but that console drops
+them or does not show them, and flows sent before the registration may never appear. Register the host there as an
+unmanaged workload (a host without an agent of its own, registered by hand) with its real host name, operating
+system, and interfaces with their IP addresses. The installer prints them in the line before the last (`--check`
+prints it too, so the host can be registered before installing); `/opt/flow-agent/flow-agent inventory` gives the
+same data without root:
+
+```
+FLOW-AGENT-INVENTORY version=1 hostname=web01 kernel=5.14.0-427.el9.x86_64 arch=x86_64 bridges= interfaces=lo=127.0.0.1/8,::1/128;eth0=192.0.2.50/24 os=Rocky Linux 9.4 (Blue Onyx)
+```
+
+flow-agent never writes to that console: a person or a separate script does the registration. What goes in each
+field, and a loop that collects the line from many hosts over ssh: [user guide, 3.5](docs/user-guide-0.5.0_en.html#register)
+and [operations reference, 3.7](docs/OPERATIONS.md#37-deployment-order-and-registering-the-host-in-the-central-console).
 
 Configuration is a flat `key = value` file, `/opt/flow-agent/flow-agent.conf`, with every key and its default
 commented. Three collectors in three formats:

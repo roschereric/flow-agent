@@ -269,6 +269,50 @@ systemctl restart flow-agent
   /opt/flow-agent/run/flow-agent.pid` as root; the supervisor restarts the worker with a delay of 60 s doubling to
   3600 s (reset to 60 s after a run longer than an hour), never after exit 0 or 78.
 
+### 3.7 Deployment order, and registering the host in the central console
+
+On every host, in this order (the commands are in section 10):
+
+1. Verify the package on a workstation (section 3.6) and unpack it in `/opt`.
+2. Read-only first run: `bash install.sh --check`, and optionally `./flow-agent-$(uname -m) probe --seconds 60`.
+3. Install: `bash install.sh --install --collector HOST:PORT` (section 3.2). Expect `state=running rc=0` in the last
+   line.
+4. Verify that it exports (section 10, "Verify that it exports") and that the records reach the collector.
+5. **Register the host in the central console. This step is mandatory.** Some visibility or microsegmentation
+   consoles behind the collector record only the flows of IP addresses that already exist in their inventory of
+   hosts ("workloads", managed or not). For such a console, the flows of a host that is not registered reach the
+   collector and are then dropped or not shown. Register the host there as an unmanaged workload (a host without
+   an agent of its own, registered by hand) with its real data: host name, operating system, and every interface
+   with its addresses. **flow-agent never writes to that console**: a person or a separate script does the
+   registration, with the console's own tools. The recipe "Register the host in the central console" (section 10)
+   has the commands, for one host and for many.
+
+Where the data comes from (all read-only, the same values):
+
+| Source | Root | Output |
+|---|---|---|
+| line `FLOW-AGENT-INVENTORY` of `install.sh --check`, `--install` and `--status` (the line before the last) | `--install` yes; `--check` and `--status` no | one line, format in section 3.5 |
+| `/opt/flow-agent/flow-agent inventory` (or `./flow-agent-$(uname -m) inventory` from the package) | no | `key=value` lines (section 5), plus `ifindex` |
+| console, screen 3 (Troubleshoot), key `I` | no | the output of `flow-agent inventory` |
+
+What goes where:
+
+| In the console | Key | Notes |
+|---|---|---|
+| host name | `hostname` | as the host reports it (`gethostname`); it may be a short name: use the form the console expects |
+| operating system | `os` | `PRETTY_NAME` of `/etc/os-release`, else the first line of `/etc/SuSE-release`, `/etc/redhat-release` or `/etc/issue`; `unknown` if none |
+| interfaces and addresses | `interfaces` | `<if>=<addr>/<len>,...;<if>=...`, IPv4 before IPv6 within an interface. Register every address the host's traffic can carry; leave out `lo` and link-local addresses (`fe80::/10`, `169.254.0.0/16`). The interfaces named in `bridges` are bridges: register the address of a bridge that carries the host's own traffic (for example a `br0` with the host address), not those of internal bridges for containers or virtual machines |
+| (optional, descriptive) | `kernel`, `arch` | |
+
+- Flows sent before the host's addresses existed in that console may never appear, not even after registering
+  them (observed in a lab with a commercial collector and its console). To lose nothing, register before
+  installing: `bash install.sh --check` prints the same line and changes nothing.
+- The other end of each conversation may have to be registered too. Hosts without flow-agent are registered with
+  the data their owners give.
+- An address added later (a new interface or IP) is added in the console too: run `flow-agent inventory` again.
+- This is not the collector's list of accepted exporters: a collector that filters exporters needs the source
+  address of the agent (`source address` in the verdict, section 3.5; step 4 of "Diagnose" in section 10).
+
 ## 4. Configuration
 
 ### 4.1 Grammar
@@ -764,7 +808,62 @@ EOF
 /opt/flow-agent/flow-agent check --config /opt/flow-agent/flow-agent.conf --send-test
 systemctl start flow-agent            # SysV: /etc/init.d/flow-agent start
 bash install.sh --status | tail -1    # expect: FLOW-AGENT-RESULT ... state=running rc=0 collector=ok
+bash install.sh --status | grep '^FLOW-AGENT-INVENTORY'   # register the host in the central console (section 3.7)
 ```
+
+### Register the host in the central console
+
+Mandatory after installing and verifying (section 3.7). On the host, from the package directory or with the installed agent
+(neither needs root):
+
+```
+cd /opt/flow-agent-0.5.0 && bash install.sh --status | grep '^FLOW-AGENT-INVENTORY'
+/opt/flow-agent/flow-agent inventory
+```
+
+The line looks like this (`os` last, it may contain spaces):
+
+```
+FLOW-AGENT-INVENTORY version=1 hostname=web01 kernel=5.14.0-427.el9.x86_64 arch=x86_64 bridges= interfaces=lo=127.0.0.1/8,::1/128;eth0=192.0.2.50/24,fe80::5054:ff:fe12:3456/64 os=Rocky Linux 9.4 (Blue Onyx)
+```
+
+Many hosts, from a workstation with `ssh` access to each (no root needed on the hosts): put one host per line in
+`hosts.txt`; the loop writes one `FLOW-AGENT-INVENTORY` line per host to `inventory.txt`, in the installer's format,
+and names on stderr the hosts it could not read:
+
+```
+while read -r h; do
+  inv=$(ssh -n -o BatchMode=yes -o ConnectTimeout=10 "$h" /opt/flow-agent/flow-agent inventory) || { echo "$h: no inventory" >&2; continue; }
+  printf '%s\n' "$inv" | awk '{k = $0; sub(/=.*/, "", k); v = $0; sub(/^[^=]*=/, "", v); a[k] = v}
+    END {print "FLOW-AGENT-INVENTORY version=" a["version"] " hostname=" a["hostname"] " kernel=" a["kernel"] " arch=" a["arch"] " bridges=" a["bridges"] " interfaces=" a["interfaces"] " os=" a["os"]}'
+done < hosts.txt > inventory.txt
+```
+
+If the hosts were installed with their output saved, the same lines are already there:
+`grep -h '^FLOW-AGENT-INVENTORY' install-*.log > inventory.txt`.
+
+One row per address to register (`hostname interface address/len`, plus `bridge` for an interface named in
+`bridges`; loopback and link-local left out), from `inventory.txt`:
+
+```
+awk '$1 == "FLOW-AGENT-INVENTORY" {
+  h = ""; ifs = ""; br = ","
+  for (i = 2; i <= NF; i++) {
+    if ($i ~ /^hostname=/) h = substr($i, 10)
+    if ($i ~ /^bridges=/) br = "," substr($i, 9) ","
+    if ($i ~ /^interfaces=/) ifs = substr($i, 12)
+  }
+  n = split(ifs, list, ";")
+  for (j = 1; j <= n; j++) {
+    name = list[j]; sub(/=.*/, "", name); addrs = list[j]; sub(/^[^=]*=/, "", addrs)
+    m = split(addrs, a, ",")
+    for (k = 1; k <= m; k++) if (name != "lo" && a[k] !~ /^(fe80:|169\.254\.)/) print h, name, a[k] (index(br, "," name ",") ? " bridge" : "")
+  }
+}' inventory.txt
+```
+
+With the line above it prints `web01 eth0 192.0.2.50/24`. Register each host as an unmanaged workload with those
+rows, its host name and its `os`. flow-agent does not do it: it never writes to that console.
 
 ### Verify that it exports
 

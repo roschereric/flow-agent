@@ -619,5 +619,7 @@ were not kept.
   console can save it; `run` then exits 78.
 - A connection that connection tracking picked up halfway may be reported reversed by the `conntrack` source.
 - Binaries are not position independent (no PIE).
-- Not tested: real production hosts, a real collector with 0.4, native x86_64 performance, sampling on kernels
-  3.16-4.0.
+- Not tested: real production hosts, native x86_64 on kernels other than 5.14 (the old-kernel x86_64 systems of the
+  matrix ran emulated), sampling on kernels 3.16-4.0. Native x86_64 was tested on Rocky 9 (kernel 5.14, KVM):
+  end-to-end tests, installer, upgrade from 0.3.0 and cost. 0.4.0 was also tested in a lab against a real
+  commercial flow collector.

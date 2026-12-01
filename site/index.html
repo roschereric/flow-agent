@@ -362,7 +362,7 @@ var p=navigator.languages&&navigator.languages[0]||navigator.language||'';if(l==
         <li><p><strong>Folds it into conversations.</strong> One record per client, server, service port and protocol, always oriented client → server. The client's ephemeral port is not part of the key.</p></li>
         <li><p><strong>Exports every cycle and forgets.</strong> Each <code>export.interval</code> (60 s by default) the table is encoded and sent to every exporter, then emptied, the way a switch exports. Nothing is held for a collector that is down; the log says so.</p></li>
         <li><p><strong>Watches itself.</strong> A CPU budget per one-second window, a capped table and a memory limit. Under pressure it steps down to lighter capture and comes back when it is calm.</p></li>
-        <li><p><strong>Says what works on this host.</strong> Startup checks C01–C18 report which sources open, which source address reaches each collector, and what to do when something is missing.</p></li>
+        <li><p><strong>Says what works on this host.</strong> Startup checks report which sources open, which source address reaches each collector, and what to do when something is missing.</p></li>
       </ol>
     </div>
   </div>

@@ -1,4 +1,4 @@
-# flow-agent 0.5.0: operations reference
+# flow-agent 0.5.1: operations reference
 
 A precise description of what flow-agent does and how to operate it, written to be processed by a program or an
 automated operator as much as by a person. Every value here was checked against the source code of version 0.5.0 (`v0.5-update`, commit 9a4ada56).
@@ -23,6 +23,12 @@ The one exception: connection accounting, `net.netfilter.nf_conntrack_acct`, set
 `flow-agent accounting enable` or sets `conntrack.accounting = enable`. The previous value is saved and restored by
 `flow-agent accounting restore` or `install.sh --uninstall`.
 
+One read from another device (0.5.1, owner's decision): `flow-agent inventory --format ...` run as root, on a host
+whose kernel already has an IPMI device (`/sys/class/ipmi/ipmi<N>` and its node in `/dev`), asks the out-of-band
+management controller (BMC) for its own LAN settings with "Get LAN Configuration Parameters" (IP address, its source,
+MAC, mask, gateway; LAN channels 1 to 11, nothing else), at most 1 s per request and 3 s in all, no retries. It only
+reads. Without root, without that device, or from the resident agent: nothing is asked.
+
 ### Everything it touches
 
 | Path / object | Written by | Owner, mode | Content |
@@ -31,6 +37,8 @@ The one exception: connection accounting, `net.netfilter.nf_conntrack_acct`, set
 | `/opt/flow-agent/flow-agent.prev` | installer (upgrade), console update | root | previous agent binary |
 | `/opt/flow-agent/flow-agent-tui` | installer, console update | root, 755 | console binary |
 | `/opt/flow-agent/flow-agent-fetch` | installer, console update | root, 755 | downloader of updates for the console (0.5); never run as root |
+| `/opt/flow-agent/install.sh` | installer, console update | root, 755 | the installer, to operate without the package (0.5.1, section 3.8) |
+| `/opt/flow-agent/run/installed-from` | installer, console update | root, 644 | version, package directory, by whom and when it was installed (0.5.1) |
 | `/opt/flow-agent/run/flow-agent.service.prev`, `flow-agent.init.prev` | installer (upgrade) | root | the unit or init script before the upgrade, put back if the upgrade rolls back |
 | `/opt/flow-agent/flow-agent.conf` | installer (only if absent), console save | root, 644 | configuration |
 | `/opt/flow-agent/log/` | installer creates; agent writes | the `user` account (root if none), 755 | `flow-agent.log`, `flow-agent.log.1`..`.N`, `status` |
@@ -40,7 +48,7 @@ The one exception: connection accounting, `net.netfilter.nf_conntrack_acct`, set
 | `<state.dir>/update-status` | console `update check` | root, 644 | result of the last search, read by the startup check of updates (C19) and the status key `update` (0.5) |
 | `<state.dir>/revoked-keys` | console (`update check/fetch`, `update FILE`, `revoked import`) | root, 644 | release keys revoked by a signed list; only grows (0.5) |
 | `/opt/flow-agent/backup/` | console | root, 700 | `flow-agent.conf.<UTC time>`, last 10 |
-| `/opt/flow-agent/diag/` | console | root; files 600 | diagnostic bundles, last 5 |
+| `/opt/flow-agent/diag/` | console | root; files 600 | diagnostic bundles, last 5; `inventory-<host>.csv` (key `w`, 0.5.1) |
 | `/etc/systemd/system/flow-agent.service` | installer (systemd hosts) | root, 644 | unit |
 | `/etc/init.d/flow-agent` + boot links | installer (SysV hosts), via `chkconfig`, `insserv` or `update-rc.d` | root, 755 | init script |
 | `/etc/systemd/system/flow-agent.service.d/ebpf.conf` | installer (systemd hosts), only when `capture.sources` includes `ebpf` (0.5; section 3.6); removed by a later `--install` without `ebpf` if the installer wrote it, and by `--uninstall` | root, 644 | capability drop-in for the `ebpf` source |
@@ -102,7 +110,7 @@ bash install.sh [--check | --install [--collector HOST:PORT] [--sources LIST] [-
 | `--sources LIST` | with `--install`: sets `capture.sources` in a **new** config only. Accepts `packets`, `sockets`, `conntrack`, `ebpf` (comma separated; `ebpf` since 0.5, with the drop-in of section 3.6); anything else: rc 2 | new config only |
 | `--proxy-server [http://]HOST:PORT` | with `--install` (0.5): writes `proxy` in a **new** `update.conf` only (an existing one: `--proxy-server ignored: ... use flow-agent-tui proxy set`). Port required; `https://` and `user:password@` rejected (rc 2) | new `update.conf` only |
 | `--no-start` | with `--install`: install and enable, do not start | yes |
-| `--status` | service status, `flow-agent status`, counters line, `update:` line (0.5: the last `update check`, from `<state.dir>/update-status`), last 5 log lines | no |
+| `--status` | service status, installed version and where it came from (0.5.1: `installed:` and `from:` lines), `flow-agent status`, counters line, `update:` line (0.5: the last `update check`, from `<state.dir>/update-status`), last 5 log lines | no |
 | `--uninstall` | remove everything | yes |
 | `-h`, `--help` | usage, exit 0 | no |
 
@@ -124,7 +132,9 @@ bash install.sh [--check | --install [--collector HOST:PORT] [--sources LIST] [-
    installed binary to `flow-agent.prev`. First installation: say that the signature is not verified on the host
    (verify it on a workstation, section 3.6).
 4. Create `/opt/flow-agent/log` and `/opt/flow-agent/run`; install the agent (copy then rename) and, if present,
-   the console and the downloader; create `/opt/flow-agent/updates` (700).
+   the console and the downloader; copy the installer itself to `/opt/flow-agent/install.sh` (755, 0.5.1, section
+   3.8); record where this version came from in `run/installed-from` (`version=`, `from=`, `by=`, `at=`); create
+   `/opt/flow-agent/updates` (700).
 5. Configuration: if `/opt/flow-agent/flow-agent.conf` exists it is **kept unchanged** (`--collector`/`--sources`
    ignored with a message). Otherwise the package's file is copied, `--collector`/`--sources` applied, and the
    `user = ...` line commented out if that user does not exist.
@@ -169,12 +179,22 @@ the same command again with the 0.5 console, which then installs only what is mi
 before 0.5) is refused by a 0.5 console and installer with nothing changed. `rollback` refuses when the previous
 version rejects the current configuration.
 
+Since 0.5.1 the installer's copy (`/opt/flow-agent/install.sh`) and `run/installed-from` go with each binary: when
+`flow-agent.prev` is written (by the installer or the console) they are kept as `run/install.sh.prev` and
+`run/installed-from.prev` (or removed there, if the previous version had none). An upgrade that does not come up, by
+the installer or the console, puts them back with the previous agent, and `flow-agent-tui rollback` swaps them with
+it, so `--status` always shows the copy and the origin of the version that runs.
+
 ### 3.4 Uninstall
 
-`bash install.sh --uninstall` (run from the package directory: the installer is not copied into
-`/opt/flow-agent`): removes the `ebpf.conf` drop-in; stops, disables and removes the unit or the init script and its
+`bash install.sh --uninstall`, from the package directory or, since 0.5.1, from the copy
+`/opt/flow-agent/install.sh` (section 3.8; it deletes itself with the directory and still prints its result line):
+removes the `ebpf.conf` drop-in; stops, disables and removes the unit or the init script and its
 boot links; stops a process started by hand through `run/flow-agent.pid`; runs `flow-agent accounting restore` if a
-saved value exists; deletes `/opt/flow-agent` entirely. Success line: `uninstalled: no process, no file left`, rc 0.
+saved value exists; waits up to 15 s for the agent's process to end; gives `log/` back to root (mode 700), so that the
+unprivileged account can no longer create files in it; deletes everything in `/opt/flow-agent` and, last, only if
+nothing else is left, the copy of the installer and the directory. If something is left behind (rc 1), the copy stays
+and `bash /opt/flow-agent/install.sh --uninstall` can be run again. Success line: `uninstalled: no process, no file left`, rc 0.
 If accounting cannot be restored, `/opt/flow-agent` is kept, rc 1, and this command is printed:
 
 ```
@@ -212,6 +232,13 @@ spaces; printed only if a binary can run):
 
 ```
 FLOW-AGENT-INVENTORY version=1 hostname=<h> kernel=<uname -r> arch=<a> bridges=<b> interfaces=<if>=<addr/len>,...;<if>=... os=<PRETTY_NAME>
+```
+
+Since 0.5.1 the line before that one is this host's row of `flow-agent inventory --format csv-row` (section 10,
+"Register the host in the central console"), printed only by a binary that knows `--format`:
+
+```
+FLOW-AGENT-INVENTORY-CSV "web01","web01","eth0:192.0.2.50/24",...,"0.5.1"
 ```
 
 Example: `FLOW-AGENT-INVENTORY version=1 hostname=web01 kernel=5.14.0-427.el9.x86_64 arch=x86_64 bridges= interfaces=lo=127.0.0.1/8,::1/128;eth0=192.0.2.50/24 os=Rocky Linux 9.4 (Blue Onyx)`
@@ -291,9 +318,13 @@ Where the data comes from (all read-only, the same values):
 
 | Source | Root | Output |
 |---|---|---|
-| line `FLOW-AGENT-INVENTORY` of `install.sh --check`, `--install` and `--status` (the line before the last) | `--install` yes; `--check` and `--status` no | one line, format in section 3.5 |
-| `/opt/flow-agent/flow-agent inventory` (or `./flow-agent-$(uname -m) inventory` from the package) | no | `key=value` lines (section 5), plus `ifindex` |
-| console, screen 3 (Troubleshoot), key `I` | no | the output of `flow-agent inventory` |
+| `/opt/flow-agent/flow-agent inventory --format text` (0.5.1; or `./flow-agent-$(uname -m) inventory --format text` from the package) | no (root adds the controller's address) | a block for people: identity, default route and management IP, controller, the addresses to register (`interface:address/prefix`) and what is left out |
+| `/opt/flow-agent/flow-agent inventory --format csv` or `csv-row` (0.5.1) | no | one CSV row per host (with or without its header): the columns a workload import tool takes first, then facts (section 10) |
+| `/opt/flow-agent/flow-agent inventory --format json` (0.5.1) | no | one JSON line with every fact (`docs/SPEC-0.5.1.md`) |
+| line `FLOW-AGENT-INVENTORY-CSV` of `install.sh --check`, `--install` and `--status` (0.5.1, before `FLOW-AGENT-INVENTORY`) | `--install` yes; `--check` and `--status` no | the CSV row |
+| line `FLOW-AGENT-INVENTORY` of the same runs (the line before the last) | as above | one line, format 1 (section 3.5) |
+| `/opt/flow-agent/flow-agent inventory` | no | format 1: `key=value` lines (section 5), plus `ifindex` |
+| console, screen 3 (Troubleshoot), key `I`; `w` writes the CSV to `diag/` | `I` no; `w` yes | the `text` format |
 
 What goes where:
 
@@ -301,7 +332,9 @@ What goes where:
 |---|---|---|
 | host name | `hostname` | as the host reports it (`gethostname`); it may be a short name: use the form the console expects |
 | operating system | `os` | `PRETTY_NAME` of `/etc/os-release`, else the first line of `/etc/SuSE-release`, `/etc/redhat-release` or `/etc/issue`; `unknown` if none |
-| interfaces and addresses | `interfaces` | `<if>=<addr>/<len>,...;<if>=...`, IPv4 before IPv6 within an interface. Register every address the host's traffic can carry; leave out `lo` and link-local addresses (`fe80::/10`, `169.254.0.0/16`). The interfaces named in `bridges` are bridges: register the address of a bridge that carries the host's own traffic (for example a `br0` with the host address), not those of internal bridges for containers or virtual machines |
+| interfaces and addresses | `interfaces` (CSV column; `ADDRESSES TO REGISTER` in the text) | `<if>:<addr>/<len>;...` with the base interface name (an alias label such as `eth0:1` goes under `eth0`), loopback and link-local already left out. Bridges stay in the list with their type in `INTERFACES` (`bridge without ports` for one such as `docker0`): decide whether such an address belongs to the host; the same address on many hosts (`172.17.0.1`) is ambiguous for any console |
+| management IP | `management_ip`, `management_interface`, `default_gateway` | the address of the IPv4 default route's interface in the gateway's subnet: usually the management one, a fact about the route, not a guess. Empty when there is no default route or several share the lowest metric (the text says which) |
+| out-of-band controller (BMC) | `controller_presence`, `controller_ip`, `controller_mac` | not an address of this host: its own network stack. Register it separately if the console must see it |
 | (optional, descriptive) | `kernel`, `arch` | |
 
 - Flows sent before the host's addresses existed in that console may never appear, not even after registering
@@ -309,9 +342,49 @@ What goes where:
   installing: `bash install.sh --check` prints the same line and changes nothing.
 - The other end of each conversation may have to be registered too. Hosts without flow-agent are registered with
   the data their owners give.
-- An address added later (a new interface or IP) is added in the console too: run `flow-agent inventory` again.
+- An address added later (a new interface or IP) is added in the console too: run `flow-agent inventory --format csv-row` again.
 - This is not the collector's list of accepted exporters: a collector that filters exporters needs the source
   address of the agent (`source address` in the verdict, section 3.5; step 4 of "Diagnose" in section 10).
+
+### 3.8 Operating without the package
+
+Since 0.5.1 `--install` copies `install.sh` to `/opt/flow-agent/install.sh` (755, root) and replaces it on every
+update, by the installer or by the console (which installs it with the agent, the console and the downloader, from
+the same signed package). If the unpacked package and its `.tar.gz` are deleted, the host is still operated from
+`/opt/flow-agent`, as root:
+
+| Task | Command |
+|---|---|
+| state, installed version and its origin | `bash /opt/flow-agent/install.sh --status` (or `/opt/flow-agent/flow-agent-tui`, screen 1) |
+| read-only checks | `bash /opt/flow-agent/install.sh --check` (uses the installed binary and configuration) |
+| restart | `systemctl restart flow-agent` (SysV: `/etc/init.d/flow-agent restart`, or `service flow-agent restart`) |
+| reconfigure | `/opt/flow-agent/flow-agent-tui`, screen 4 (validates, keeps a backup, offers a restart); or edit `/opt/flow-agent/flow-agent.conf`, run `/opt/flow-agent/flow-agent check --config /opt/flow-agent/flow-agent.conf` and restart |
+| update | `/opt/flow-agent/flow-agent-tui update fetch`, then screen 5 or `/opt/flow-agent/flow-agent-tui update FILE --yes` (section 9.1); or a package unpacked again and its `install.sh --install` |
+| roll back | `/opt/flow-agent/flow-agent-tui rollback --yes` |
+| uninstall | `bash /opt/flow-agent/install.sh --uninstall` (removes the copy too; same result line as from the package) |
+
+`/opt/flow-agent/install.sh --install` installs nothing: it says that it needs an unpacked package and where to get
+one, and ends with rc 2. `--status` prints, before the agent's status:
+
+```
+installed: flow-agent 0.5.1 (/opt/flow-agent/flow-agent)
+  from: /opt/flow-agent-0.5.1 (flow-agent 0.5.1, by install.sh, 2026-12-01T14:03:22Z)
+  installer: /opt/flow-agent/install.sh (--status, --check, --uninstall without the package)
+```
+
+`from:` is the package directory of the last installation (`by install.sh` or `by flow-agent-tui`); a host installed
+before 0.5.1 says `not recorded` and has no copy of the installer until its next `--install` or console update.
+
+**After updating with a console older than 0.5.1** (for example a 0.5.0 console installing the 0.5.1 package), the
+host has the 0.5.1 agent and console but neither the installer's copy nor `run/installed-from`: that console does not
+know them. Run once, as root, either the 0.5.1 console with the same package (same version: only the missing copy is
+installed and the origin recorded; the agent and the service are left alone) or the package's installer:
+
+```
+/opt/flow-agent/flow-agent-tui update /opt/flow-agent/updates/flow-agent-0.5.1/flow-agent-$(uname -m) --yes
+# or
+cd /opt/flow-agent/updates/flow-agent-0.5.1 && bash install.sh --install
+```
 
 ## 4. Configuration
 
@@ -514,7 +587,7 @@ flow-agent run    [--config FILE] [--daemon] [--supervise] [--pidfile FILE]
 flow-agent probe  [--config FILE] [--seconds N]
 flow-agent check  [--config FILE] [--send-test]
 flow-agent status [--config FILE]
-flow-agent inventory
+flow-agent inventory [--format text|json|csv|csv-row]
 flow-agent accounting status|enable|restore [--config FILE]
 flow-agent version            (also --version, -V)
 ```
@@ -533,7 +606,8 @@ exit 0).
 | `check --send-test` | also sends one template datagram per exporter and waits 1 s for an error (the check of the collector's answer, C10) | same | same |
 | `probe` | observes N s (5-3600, default 60; out-of-range values are clamped), exports nothing | flow table (`proto client server:port packets bytes`; ICMP shown as `echo 8/0`, `unreachable 3/3`, `type T/C`), then `observed ...`, `own cost: ...`, `conntrack source: ...`, `ebpf source: ...`, `sampling: ...` when relevant; log lines on stderr | 0 |
 | `status` | prints the status file (first 64 lines, control characters replaced by `?`) then `fresh: updated N s ago, limit M s` or `stale: ...` / `not running (state=...)` | key=value lines | 0 running and fresh (updated within 2 x `log.stats_interval`); 3 otherwise or no file |
-| `inventory` | no config, no root | `version=1`, `hostname`, `os`, `kernel`, `arch`, `bridges`, `interfaces`, `ifindex=<name>:<index>,...` | 0 |
+| `inventory` | no config, no root; format 1, unchanged since 0.1.1 (the installer and scripts parse it) | `version=1`, `hostname`, `os`, `kernel`, `arch`, `bridges`, `interfaces`, `ifindex=<name>:<index>,...` | 0 |
+| `inventory --format text\|json\|csv\|csv-row` | (0.5.1, `docs/SPEC-0.5.1.md`) what this host is, to register it in a central console: identity, IPv4 default route and the management IP, out-of-band management controller (BMC), interfaces and addresses, what is left out (loopback, link-local). No config, no root; as root, on a host whose kernel already has an IPMI device, it also reads the controller's own address over IPMI (read-only, at most 3 s, section 1). Writes nothing | `text`: a block for people; `json`: one line; `csv`: header and one row; `csv-row`: the row alone | 0; 64 unknown format, or `--format` with another command |
 | `accounting status` | | `available`, `current`, `previous`, connection count, table size, cost in KB | 0 |
 | `accounting enable` | 0 -> 1 after saving 0 in `state.dir/accounting.previous`; no-op if already 1 | message | 0 ok; 1 failed; 2 not root; 3 host does not track connections |
 | `accounting restore` | writes the saved value, deletes the file | message | 0 ok; nonzero on failure |
@@ -813,57 +887,50 @@ bash install.sh --status | grep '^FLOW-AGENT-INVENTORY'   # register the host in
 
 ### Register the host in the central console
 
-Mandatory after installing and verifying (section 3.7). On the host, from the package directory or with the installed agent
-(neither needs root):
+Mandatory after installing and verifying (section 3.7). On the host (no root needed; as root the controller's
+address is read too):
 
 ```
-cd /opt/flow-agent-0.5.0 && bash install.sh --status | grep '^FLOW-AGENT-INVENTORY'
-/opt/flow-agent/flow-agent inventory
+/opt/flow-agent/flow-agent inventory --format text       # to read and copy by hand
+/opt/flow-agent/flow-agent inventory --format csv        # header and this host's row
+/opt/flow-agent/flow-agent inventory --format csv-row    # the row alone
+/opt/flow-agent/flow-agent inventory --format json       # every fact, one line
 ```
 
-The line looks like this (`os` last, it may contain spaces):
+The CSV always has the same 18 columns in the same order, every field quoted, one line per host:
 
 ```
-FLOW-AGENT-INVENTORY version=1 hostname=web01 kernel=5.14.0-427.el9.x86_64 arch=x86_64 bridges= interfaces=lo=127.0.0.1/8,::1/128;eth0=192.0.2.50/24,fe80::5054:ff:fe12:3456/64 os=Rocky Linux 9.4 (Blue Onyx)
+hostname,name,interfaces,description,os_id,os_detail,external_data_set,external_data_reference,management_ip,management_interface,default_gateway,controller_presence,controller_ip,controller_mac,machine_vendor,machine_product,read_at,agent
+"web01","web01","eth0:192.0.2.50/24;eth0:192.0.2.51/32;eth0:2001:db8::50/64;bond0.100:198.51.100.10/24","Unmanaged. Facts read on the host by flow-agent 0.5.1 at 2026-12-01T14:03:22Z.","SUSE Linux Enterprise Server 11 (x86_64) SP3","3.0.101-0.47.71-default x86_64","flow-agent","web01/00:11:22:33:44:55","192.0.2.50","eth0","192.0.2.1","present","192.0.2.200","00:11:22:33:44:77","Example Corp","Server X1","2026-12-01T14:03:22Z","0.5.1"
 ```
 
-Many hosts, from a workstation with `ssh` access to each (no root needed on the hosts): put one host per line in
-`hosts.txt`; the loop writes one `FLOW-AGENT-INVENTORY` line per host to `inventory.txt`, in the installer's format,
-and names on stderr the hosts it could not read:
+The first eight columns are the ones workload import tools of central consoles commonly take (`interfaces` as
+`name:address/prefix;...`, base interface names only: an alias such as `eth0:1:192.0.2.51/24` makes such tools drop
+every interface of the row). The other ten are facts those tools ignore. `external_data_reference` is
+`hostname/MAC` of the default route's interface: unique even when two hosts share a host name.
+
+Many hosts: one header, then one row per host. From a workstation with `ssh` access to each (one host per line in
+`hosts.txt`; no root needed on the hosts), the loop names on stderr the hosts it could not read:
 
 ```
+/opt/flow-agent/flow-agent inventory --format csv | head -1 > inventory.csv     # the header, from any 0.5.1 host or package
 while read -r h; do
-  inv=$(ssh -n -o BatchMode=yes -o ConnectTimeout=10 "$h" /opt/flow-agent/flow-agent inventory) || { echo "$h: no inventory" >&2; continue; }
-  printf '%s\n' "$inv" | awk '{k = $0; sub(/=.*/, "", k); v = $0; sub(/^[^=]*=/, "", v); a[k] = v}
-    END {print "FLOW-AGENT-INVENTORY version=" a["version"] " hostname=" a["hostname"] " kernel=" a["kernel"] " arch=" a["arch"] " bridges=" a["bridges"] " interfaces=" a["interfaces"] " os=" a["os"]}'
-done < hosts.txt > inventory.txt
+  ssh -n -o BatchMode=yes -o ConnectTimeout=10 "$h" /opt/flow-agent/flow-agent inventory --format csv-row >> inventory.csv || echo "$h: no inventory" >&2
+done < hosts.txt
 ```
 
-If the hosts were installed with their output saved, the same lines are already there:
-`grep -h '^FLOW-AGENT-INVENTORY' install-*.log > inventory.txt`.
-
-One row per address to register (`hostname interface address/len`, plus `bridge` for an interface named in
-`bridges`; loopback and link-local left out), from `inventory.txt`:
+If the hosts were installed with their output saved, the rows are already there (`--check`, `--install` and
+`--status` print them):
 
 ```
-awk '$1 == "FLOW-AGENT-INVENTORY" {
-  h = ""; ifs = ""; br = ","
-  for (i = 2; i <= NF; i++) {
-    if ($i ~ /^hostname=/) h = substr($i, 10)
-    if ($i ~ /^bridges=/) br = "," substr($i, 9) ","
-    if ($i ~ /^interfaces=/) ifs = substr($i, 12)
-  }
-  n = split(ifs, list, ";")
-  for (j = 1; j <= n; j++) {
-    name = list[j]; sub(/=.*/, "", name); addrs = list[j]; sub(/^[^=]*=/, "", addrs)
-    m = split(addrs, a, ",")
-    for (k = 1; k <= m; k++) if (name != "lo" && a[k] !~ /^(fe80:|169\.254\.)/) print h, name, a[k] (index(br, "," name ",") ? " bridge" : "")
-  }
-}' inventory.txt
+{ /opt/flow-agent/flow-agent inventory --format csv | head -1; grep -h '^FLOW-AGENT-INVENTORY-CSV ' install-*.log | sed 's/^FLOW-AGENT-INVENTORY-CSV //'; } > inventory.csv
 ```
 
-With the line above it prints `web01 eth0 192.0.2.50/24`. Register each host as an unmanaged workload with those
-rows, its host name and its `os`. flow-agent does not do it: it never writes to that console.
+Rows pasted by hand from `w` files of the console (`/opt/flow-agent/diag/inventory-<host>.csv`) go under the same
+header: skip the first line of each file. Before importing, look for: the same host name twice, the same address on
+several hosts (`172.17.0.1` of a container bridge, a cluster address), hosts with an empty `management_ip` (no
+default route or several with the same metric) and controllers to register as hosts of their own. flow-agent does
+not register anything: it never writes to that console.
 
 ### Verify that it exports
 
@@ -970,8 +1037,16 @@ were not kept.
   usage; the systemd `MemoryMax` still applies.
 - A connection that connection tracking picked up halfway may be reported reversed by the `conntrack` source.
 - Binaries are not position independent (no PIE).
-- The installer's roll back puts the previous agent and unit or script back, not the console or the downloader
-  (there is no previous copy of them).
+- The installer's roll back puts the previous agent and unit or script back, and the installer's copy and
+  `run/installed-from` (0.5.1), not the console or the downloader (there is no previous copy of them).
+- The `FLOW-AGENT-INVENTORY` line (format 1) prints the host name as the system gives it, control characters
+  included: format 1 is kept byte for byte. Only root sets the host name; the `FLOW-AGENT-INVENTORY-CSV` line and the
+  other formats are filtered.
+- The CSV formats (`flow-agent inventory --format csv|csv-row`, the installer's `FLOW-AGENT-INVENTORY-CSV` line, the
+  console's `w`) quote every field but do not neutralise spreadsheet formulas: a host name, system name or vendor
+  string that starts with `=`, `+`, `-` or `@` is read as a formula if the file is opened in a spreadsheet. The
+  values are kept as they are because import tools receive them; open the file as text, or import it with every
+  column as text.
 - The network update has no proxy authentication and never goes direct when a proxy is set; nothing is scheduled.
 - Not tested: real production hosts; the 0.5.0 package against a real collector (only intermediate 0.5 builds, in a
   lab: template 260 accepted, ICMP dropped with one log line per record, subnet broadcast shown, 255.255.255.255

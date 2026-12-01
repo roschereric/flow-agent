@@ -11,8 +11,8 @@ A lightweight flow exporter for Linux servers. It watches the host's own network
 record per conversation (client → server) and exports the records over UDP, as **IPFIX**, **NetFlow v9** or
 **sFlow**, to any flow collector.
 
-**Current version: 0.5.0** · [package](releases/0.5.0/) · [user guide (EN)](docs/user-guide-0.5.0_en.html) ·
-[guía de usuario (ES)](docs/user-guide-0.5.0_es.html) · [operations reference for automation](docs/OPERATIONS.md) ·
+**Current version: 0.5.1** · [package](releases/0.5.1/) · [user guide (EN)](docs/user-guide-0.5.1_en.html) ·
+[guía de usuario (ES)](docs/user-guide-0.5.1_es.html) · [operations reference for automation](docs/OPERATIONS.md) ·
 [Apache-2.0](LICENSE)
 
 Website: [roschereric.github.io/flow-agent](https://roschereric.github.io/flow-agent/), in English and in Spanish
@@ -74,7 +74,7 @@ was and was not tested.
 As root, on the server. Unpack in `/opt`, not in `/tmp`, `/var` or `/home`: hardened hosts mount those `noexec`.
 
 ```
-tar -xzf flow-agent-0.5.0.tar.gz -C /opt && cd /opt/flow-agent-0.5.0
+tar -xzf flow-agent-0.5.1.tar.gz -C /opt && cd /opt/flow-agent-0.5.1
 sha256sum -c SHA256SUMS
 
 ./install.sh --check                                   # read-only: what works here; sends nothing
@@ -84,7 +84,7 @@ sha256sum -c SHA256SUMS
 ./install.sh --status | grep '^FLOW-AGENT-INVENTORY'   # then register the host in the central console (below)
 /opt/flow-agent/flow-agent-tui                         # operator console
 
-./install.sh --uninstall                               # stops and removes everything it installed
+/opt/flow-agent/install.sh --uninstall                 # stops and removes everything; works after the package is deleted
 ```
 
 The last line of every `install.sh` run is machine-readable:
@@ -98,16 +98,18 @@ consoles behind the collector record only the flows of IP addresses that already
 ("workloads", managed or not): the flows of a host that is not registered reach the collector, but that console drops
 them or does not show them, and flows sent before the registration may never appear. Register the host there as an
 unmanaged workload (a host without an agent of its own, registered by hand) with its real host name, operating
-system, and interfaces with their IP addresses. The installer prints them in the line before the last (`--check`
-prints it too, so the host can be registered before installing); `/opt/flow-agent/flow-agent inventory` gives the
-same data without root:
+system, and interfaces with their IP addresses. The installer prints the CSV row near the end (`--check`
+prints it too, so the host can be registered before installing); `/opt/flow-agent/flow-agent inventory --format text` gives a readable block, and `--format csv-row` one
+CSV line per host that can be pasted under one header (`--format csv` prints it) and imported at once:
 
 ```
-FLOW-AGENT-INVENTORY version=1 hostname=web01 kernel=5.14.0-427.el9.x86_64 arch=x86_64 bridges= interfaces=lo=127.0.0.1/8,::1/128;eth0=192.0.2.50/24 os=Rocky Linux 9.4 (Blue Onyx)
+/opt/flow-agent/flow-agent inventory --format csv
+hostname,name,interfaces,description,os_id,os_detail,external_data_set,external_data_reference,management_ip,management_interface,default_gateway,controller_presence,controller_ip,controller_mac,machine_vendor,machine_product,read_at,agent
+"web01","web01","eth0:192.0.2.50/24;eth1:198.51.100.50/24","Unmanaged. Facts read on the host by flow-agent 0.5.1 at 2026-12-01T15:00:00Z.","Rocky Linux 9.4 (Blue Onyx)","5.14.0-427.el9.x86_64 x86_64","flow-agent","web01/52:54:00:12:34:56","192.0.2.50","eth0","192.0.2.1","present","198.51.100.200","52:54:00:aa:bb:cc","Example","Server X1","2026-12-01T15:00:00Z","0.5.1"
 ```
 
 flow-agent never writes to that console: a person or a separate script does the registration. What goes in each
-field, and a loop that collects the line from many hosts over ssh: [user guide, 3.5](docs/user-guide-0.5.0_en.html#register)
+field, and a loop that collects the line from many hosts over ssh: [user guide, 3.5](docs/user-guide-0.5.1_en.html#register)
 and [operations reference, 3.7](docs/OPERATIONS.md#37-deployment-order-and-registering-the-host-in-the-central-console).
 
 Configuration is a flat `key = value` file, `/opt/flow-agent/flow-agent.conf`, with every key and its default
@@ -123,7 +125,7 @@ exporter.c.format    = sflow
 
 ## Package contents
 
-`releases/0.5.0/flow-agent-0.5.0.tar.gz` (sha256 in `releases/0.5.0/SHA256SUMS`, signed in `SHA256SUMS.minisig` with the key in `releases/minisign.pub`). Earlier versions stay in their own `releases/<version>/` folder; `releases/LATEST` names the current one.
+`releases/0.5.1/flow-agent-0.5.1.tar.gz` (sha256 in `releases/0.5.1/SHA256SUMS`, signed in `SHA256SUMS.minisig` with the key in `releases/minisign.pub`). Earlier versions stay in their own `releases/<version>/` folder; `releases/LATEST` names the current one.
 
 | File | |
 |---|---|
@@ -137,7 +139,7 @@ exporter.c.format    = sflow
 
 ## Documentation
 
-- [User guide, English](docs/user-guide-0.5.0_en.html) and [Spanish](docs/user-guide-0.5.0_es.html):
+- [User guide, English](docs/user-guide-0.5.1_en.html) and [Spanish](docs/user-guide-0.5.1_es.html):
   requirements, installation, every configuration key, formats, commands, startup checks, console, security,
   troubleshooting and known limits. Self-contained HTML: download and open it.
 - [Operations reference](docs/OPERATIONS.md): the complete behaviour in a precise, structured form for people and

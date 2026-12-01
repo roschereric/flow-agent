@@ -45,6 +45,7 @@ reads. Without root, without that device, or from the resident agent: nothing is
 | `/opt/flow-agent/run/` (`state.dir`) | installer, agent as root | root, 0700 when the agent creates it | `accounting.previous`; `flow-agent.pid` (SysV script) |
 | `/opt/flow-agent/updates/` | installer | root, 700 | where new packages are unpacked for the console; `update fetch` leaves verified ones there (`.incoming/` while it downloads) |
 | `/opt/flow-agent/update.conf` | installer (when missing), console `proxy set/reset` | root, 644 | update source, proxy, `ca_file` (0.5; the agent never reads it) |
+| `/opt/flow-agent/tui.conf` | the operator, by hand (optional) | root, 644 | `lang = en \| es \| auto`: language of the interactive console (0.6); the agent and the console's scripted commands never read it |
 | `<state.dir>/update-status` | console `update check` | root, 644 | result of the last search, read by the startup check of updates (C19) and the status key `update` (0.5) |
 | `<state.dir>/revoked-keys` | console (`update check/fetch`, `update FILE`, `revoked import`) | root, 644 | release keys revoked by a signed list; only grows (0.5) |
 | `/opt/flow-agent/backup/` | console | root, 700 | `flow-agent.conf.<UTC time>`, last 10 |
@@ -127,11 +128,12 @@ bash install.sh [--check | --install [--collector HOST:PORT] [--sources LIST] [-
    (if `sha256sum` is missing: warn and go on). Any mismatch: rc 2, nothing changed.
 3. If `/opt/flow-agent/flow-agent` exists (upgrade): note whether the service runs; have the installed console
    verify the package signature (`flow-agent-tui verify $PKG`: refused -> rc 2, nothing changed; a console older
-   than 0.5, or none, cannot verify: say so and rely on `SHA256SUMS`); copy the new binary to `flow-agent.new` and
-   run `flow-agent.new check --config` on the existing configuration (exit 78 -> rc 2, nothing changed); copy the
-   installed binary to `flow-agent.prev`. First installation: say that the signature is not verified on the host
+   than 0.5, or none, cannot verify: say so and rely on `SHA256SUMS`); copy the new binary to a new temporary name
+   next to the installed one (`flow-agent.new.XXXXXX`, made by `mktemp`, 0.6) and run its `check --config` on the
+   existing configuration (exit 78 -> rc 2, nothing changed); copy the installed binary to `flow-agent.prev`. First installation: say that the signature is not verified on the host
    (verify it on a workstation, section 3.6).
-4. Create `/opt/flow-agent/log` and `/opt/flow-agent/run`; install the agent (copy then rename) and, if present,
+4. Create `/opt/flow-agent/log` and `/opt/flow-agent/run`; install the agent (copy to a new `mktemp` name next to it,
+   then rename: a link left at a fixed name is never written through, 0.6; the same for every file below) and, if present,
    the console and the downloader; copy the installer itself to `/opt/flow-agent/install.sh` (755, 0.5.1, section
    3.8); record where this version came from in `run/installed-from` (`version=`, `from=`, `by=`, `at=`); create
    `/opt/flow-agent/updates` (700).
@@ -638,7 +640,7 @@ tagged when there are several or a named one. The ID column is the identifier pr
 | C15 | conntrack source | table unreadable, or larger than `capture.conntrack_max_lines` | warn (not configured / not tracked: info) | run as root; raise the limit |
 | C16 | ebpf source | cannot load (reason given, e.g. `lacks CAP_BPF`) | warn (not configured: info) | systemd: the drop-in of section 3.6 (`bash install.sh --install` writes it); add `packets` |
 | C17 | counters | `counters=none` | warn (`partial`: info) | accounting, `ebpf`, or `packets` + `full` |
-| C18 | sampling | `capture.sampling` > 1: applied to TCP by the `packets` source (ok, with the advice to set `export.presence_packets = 1`); not applied with `light` or `ebpf` or table sources (info, with the reason); the kernel lacks the extension, including a kernel that does not filter local sockets at all (2.6.32: named as a kernel older than 3.16, 0.5), or the test on a local socket pair could not run (warn, naming the real cause) | never FAIL | none needed to keep running; Linux 3.16 or later for sampling; if the test could not run, look for a security policy (seccomp, SELinux, AppArmor) |
+| C18 | sampling | `capture.sampling` > 1: applied to TCP by the `packets` source (ok, with the advice to set `export.presence_packets = 1`); not applied with `light` or `ebpf` or table sources (info, with the reason); the kernel lacks the extension (one reason for every kernel older than 3.16, however the test sees it; 0.6), or the test on a local socket pair could not run (warn, naming the real cause) | never FAIL | none needed to keep running; Linux 3.16 or later for sampling; if the test could not run, look for a security policy (seccomp, SELinux, AppArmor) |
 | C19 | update | what the last `flow-agent-tui update check` found, read from `<state.dir>/update-status` (no network; 1 KB at most, strict) | ok: installed is the latest published; info: never looked, a newer version (`X is available, installed Y`), last search failed, file not readable; never warn or FAIL | `flow-agent-tui update check` / `update fetch` |
 | C20 | protocols | what is reported (`capture.protocols`, `capture.multicast`) and which of the sources in use see ICMP (`packets` and `ebpf`: every message; `conntrack`: the echo requests the kernel tracks; `sockets`: none) | info; warn when ICMP is listed and no source in use sees it | add `conntrack`, `packets` or `ebpf`, or leave `icmp` out |
 
@@ -670,7 +672,7 @@ Order:
 | `flows` | flows in the table |
 | `packets` | packets read |
 | `exported` | records exported (several exporters: per cycle, the maximum over exporters, summed) |
-| `datagrams`, `send_errors` | totals (several exporters: sums) |
+| `datagrams`, `send_errors` | totals (several exporters: sums). `send_errors`: every error the kernel reported for the exporter's socket, on a send or afterwards (an ICMP rejection that arrived after the send returned, 0.6); `datagrams`: sends that the kernel accepted, delivered or not |
 | `queue_drops`, `table_full`, `out_of_scope` | drops in the agent's queue (0.5: the final status written at stop includes those of the last partial interval), flows dropped (table full), packets out of scope |
 | `cpu_pct`, `rss_kb` | own CPU (% of one core, last interval), resident memory |
 | `checks_fail`, `checks_warn` | counts at the last start |
@@ -791,6 +793,18 @@ Terminal UI over SSH, no curses. Read-only without root. Reads the status file, 
 never talks to the agent process. Screens: 1 Status, 2 Logs, 3 Troubleshoot, 4 Config (edit; `+`/`-` add or delete
 an exporter), 5 Update.
 
+Language (0.6): English or Spanish. `--lang en|es`, then `lang =` in `/opt/flow-agent/tui.conf`, then the session
+(`LC_ALL`, `LC_MESSAGES`, `LANG` = `es_...` gives Spanish), then English; `L` switches for the session. Only the
+console's own words are translated: keys, values, check and log lines, the output of the agent's commands, the
+configuration comments, update steps and everything written to files stay in English. Without UTF-8 in `LC_ALL`,
+`LC_CTYPE` or `LANG` the screens are plain ASCII. The scripted commands print English whatever the session says;
+`report --lang es` is the only exception. Details: `docs/TUI.md`, Language.
+
+```
+echo 'lang = es' > /opt/flow-agent/tui.conf && chmod 644 /opt/flow-agent/tui.conf   # Spanish console on this host
+LC_ALL=C.UTF-8 /opt/flow-agent/flow-agent-tui --lang es                              # accents over a POSIX session
+```
+
 | Console action | Agent command or file it uses |
 |---|---|
 | Status, scripted `report` | status file; `flow-agent version` |
@@ -805,7 +819,7 @@ an exporter), 5 Update.
 
 Scripted: `flow-agent-tui report` (exit 0 running and fresh, 3 otherwise), `bundle`, `update FILE [--yes]`,
 `verify PACKAGE_DIR`, `update check` (exit 5: a newer version), `update fetch [VERSION]`, `proxy show|set|reset`, `revoked show|import DIR`,
-`rollback [--yes]`, `version`; option `--dir DIR`. Exit codes: 0 ok (or up to date), 1 failed, 2 usage, 3 not
+`rollback [--yes]`, `version`; options `--dir DIR` and, for the interactive console and `report`, `--lang en|es`. Exit codes: 0 ok (or up to date), 1 failed, 2 usage, 3 not
 running, 4 root needed, 5 a newer version is available (`update check`). A file named `check` or `fetch` is given as
 `./check` or `./fetch`. Everything the console's commands print goes through the same filter of control characters
 as its screens (0.5): an escape sequence in `update.conf` or in a server's answer never reaches the terminal. A
@@ -1033,8 +1047,9 @@ were not kept.
 - The systemd unit itself has no eBPF capability: `ebpf` needs the drop-in that `install.sh --install` writes
   when `capture.sources` lists it (section 3.6). After adding `ebpf` in the console, run the installer again or
   write the drop-in by hand; `flow-agent check` run by hand as root cannot tell (it has every capability).
-- On kernels with 64 KB pages, resident memory may be under-reported, so `limit.rss_mb` may see less than the real
-  usage; the systemd `MemoryMax` still applies.
+- Resident memory (`rss_kb`, `limit.rss_mb`) is read from `/proc/self/smaps_rollup` (Linux 4.14 and later, 0.6) and
+  from `VmRSS` on older kernels. Before 0.6, kernels with 64 KB pages (openEuler 20.03 on aarch64) showed 64 KB; 0.6 has
+  not been run on such a kernel yet. The systemd `MemoryMax` applies in any case.
 - A connection that connection tracking picked up halfway may be reported reversed by the `conntrack` source.
 - Binaries are not position independent (no PIE).
 - The installer's roll back puts the previous agent and unit or script back, and the installer's copy and

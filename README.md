@@ -11,8 +11,8 @@ A lightweight flow exporter for Linux servers. It watches the host's own network
 record per conversation (client → server) and exports the records over UDP, as **IPFIX**, **NetFlow v9** or
 **sFlow**, to any flow collector.
 
-**Current version: 0.5.1** · [package](releases/0.5.1/) · [user guide (EN)](docs/user-guide-0.5.1_en.html) ·
-[guía de usuario (ES)](docs/user-guide-0.5.1_es.html) · [operations reference for automation](docs/OPERATIONS.md) ·
+**Current version: 0.6.0** · [package](releases/0.6.0/) · [user guide (EN)](docs/user-guide-0.6.0_en.html) ·
+[guía de usuario (ES)](docs/user-guide-0.6.0_es.html) · [operations reference for automation](docs/OPERATIONS.md) ·
 [Apache-2.0](LICENSE)
 
 Website: [roschereric.github.io/flow-agent](https://roschereric.github.io/flow-agent/), in English and in Spanish
@@ -55,7 +55,7 @@ In this order, without exception:
 | **Optional** | Input/output interface index (`ifindex`), presence records, packet sampling in the kernel (`capture.sampling`, off by default): only TCP data packets are drawn 1 in N, so no conversation is lost, and IPFIX and NetFlow v9 carry a sampler table in an options template, as the standard defines. |
 | **Signed updates** | The console accepts only packages signed with a key it trusts, and can look for and download new versions from `releases/` here or from a mirror, directly or only through a proxy. Keys can be revoked through a signed list. Nothing happens without an operator command. |
 | **Startup checks** | What works on this host, which source address reaches each collector, what to do when something is missing. |
-| **Operator console** | `flow-agent-tui`: status, configuration (including exporters), troubleshooting, inventory and in-place upgrade. |
+| **Operator console** | `flow-agent-tui`, in English or Spanish: status, configuration (including exporters), troubleshooting, inventory and in-place upgrade. |
 | **Installer** | `install.sh`: install, upgrade (configuration kept byte for byte), status and clean uninstall, with checksum verification and a machine-readable verdict line. systemd or SysV (chkconfig, insserv, update-rc.d). |
 
 When a collector is down, flows are **not** held back: UDP gives no acknowledgement, so every export cycle the
@@ -74,7 +74,7 @@ was and was not tested.
 As root, on the server. Unpack in `/opt`, not in `/tmp`, `/var` or `/home`: hardened hosts mount those `noexec`.
 
 ```
-tar -xzf flow-agent-0.5.1.tar.gz -C /opt && cd /opt/flow-agent-0.5.1
+tar -xzf flow-agent-0.6.0.tar.gz -C /opt && cd /opt/flow-agent-0.6.0
 sha256sum -c SHA256SUMS
 
 ./install.sh --check                                   # read-only: what works here; sends nothing
@@ -105,11 +105,11 @@ CSV line per host that can be pasted under one header (`--format csv` prints it)
 ```
 /opt/flow-agent/flow-agent inventory --format csv
 hostname,name,interfaces,description,os_id,os_detail,external_data_set,external_data_reference,management_ip,management_interface,default_gateway,controller_presence,controller_ip,controller_mac,machine_vendor,machine_product,read_at,agent
-"web01","web01","eth0:192.0.2.50/24;eth1:198.51.100.50/24","Unmanaged. Facts read on the host by flow-agent 0.5.1 at 2026-12-01T15:00:00Z.","Rocky Linux 9.4 (Blue Onyx)","5.14.0-427.el9.x86_64 x86_64","flow-agent","web01/52:54:00:12:34:56","192.0.2.50","eth0","192.0.2.1","present","198.51.100.200","52:54:00:aa:bb:cc","Example","Server X1","2026-12-01T15:00:00Z","0.5.1"
+"web01","web01","eth0:192.0.2.50/24;eth1:198.51.100.50/24","Unmanaged. Facts read on the host by flow-agent 0.6.0 at 2026-12-01T15:00:00Z.","Rocky Linux 9.4 (Blue Onyx)","5.14.0-427.el9.x86_64 x86_64","flow-agent","web01/52:54:00:12:34:56","192.0.2.50","eth0","192.0.2.1","present","198.51.100.200","52:54:00:aa:bb:cc","Example","Server X1","2026-12-01T15:00:00Z","0.6.0"
 ```
 
 flow-agent never writes to that console: a person or a separate script does the registration. What goes in each
-field, and a loop that collects the line from many hosts over ssh: [user guide, 3.5](docs/user-guide-0.5.1_en.html#register)
+field, and a loop that collects the line from many hosts over ssh: [user guide, 3.5](docs/user-guide-0.6.0_en.html#register)
 and [operations reference, 3.7](docs/OPERATIONS.md#37-deployment-order-and-registering-the-host-in-the-central-console).
 
 Configuration is a flat `key = value` file, `/opt/flow-agent/flow-agent.conf`, with every key and its default
@@ -125,7 +125,7 @@ exporter.c.format    = sflow
 
 ## Package contents
 
-`releases/0.5.1/flow-agent-0.5.1.tar.gz` (sha256 in `releases/0.5.1/SHA256SUMS`, signed in `SHA256SUMS.minisig` with the key in `releases/minisign.pub`). Earlier versions stay in their own `releases/<version>/` folder; `releases/LATEST` names the current one.
+`releases/0.6.0/flow-agent-0.6.0.tar.gz` (sha256 in `releases/0.6.0/SHA256SUMS`, signed in `SHA256SUMS.minisig` with the key in `releases/minisign.pub`). Earlier versions stay in their own `releases/<version>/` folder; `releases/LATEST` names the current one.
 
 | File | |
 |---|---|
@@ -139,7 +139,7 @@ exporter.c.format    = sflow
 
 ## Documentation
 
-- [User guide, English](docs/user-guide-0.5.1_en.html) and [Spanish](docs/user-guide-0.5.1_es.html):
+- [User guide, English](docs/user-guide-0.6.0_en.html) and [Spanish](docs/user-guide-0.6.0_es.html):
   requirements, installation, every configuration key, formats, commands, startup checks, console, security,
   troubleshooting and known limits. Self-contained HTML: download and open it.
 - [Operations reference](docs/OPERATIONS.md): the complete behaviour in a precise, structured form for people and

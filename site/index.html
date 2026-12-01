@@ -214,7 +214,7 @@ var p=navigator.languages&&navigator.languages[0]||navigator.language||'';if(l==
 <a class="skip" href="#main">Skip to content</a>
 <div class="sheet">
 
-<div class="strip" aria-hidden="true"><span>Datasheet · flow-agent 0.5.1</span><span>Linux · x86_64 · aarch64</span><span>Apache-2.0</span></div>
+<div class="strip" aria-hidden="true"><span>Datasheet · flow-agent 0.6.0</span><span>Linux · x86_64 · aarch64</span><span>Apache-2.0</span></div>
 
 <header class="top">
   <a href="./" aria-label="flow-agent, home">
@@ -243,9 +243,9 @@ var p=navigator.languages&&navigator.languages[0]||navigator.language||'';if(l==
     <h1>Flow records from the server <em>itself</em>.</h1>
     <p class="lede">flow-agent watches the host's own traffic, writes one record per conversation, always client&nbsp;→&nbsp;server, and sends it over UDP as IPFIX, NetFlow&nbsp;v9 or sFlow to the collector you already have. It never changes the system.</p>
     <div class="actions">
-      <a class="btn solid" href="#download">Download 0.5.1</a>
+      <a class="btn solid" href="#download">Download 0.6.0</a>
       <a class="btn" href="#install">Quick start</a>
-      <a class="btn" href="../docs/user-guide-0.5.1_en.html">User guide</a>
+      <a class="btn" href="../docs/user-guide-0.6.0_en.html">User guide</a>
     </div>
   </div>
   <figure>
@@ -399,7 +399,7 @@ var p=navigator.languages&&navigator.languages[0]||navigator.language||'';if(l==
     </div>
     <div style="margin-top:40px">
       <table class="spec">
-        <caption>Characteristics, version 0.5.1</caption>
+        <caption>Characteristics, version 0.6.0</caption>
         <thead><tr><th scope="col">Parameter</th><th scope="col">Value</th><th scope="col">Conditions</th></tr></thead>
         <tbody>
           <tr><th scope="row">Binary size</th><td class="v">≈ 0.7 MB</td><td>per architecture, static, x86_64 and aarch64</td></tr>
@@ -424,7 +424,7 @@ var p=navigator.languages&&navigator.languages[0]||navigator.language||'';if(l==
     <p>As root, on the server. Unpack in <code>/opt</code>, not in <code>/tmp</code>, <code>/var</code> or <code>/home</code>: hardened hosts mount those <code>noexec</code>. Step 2 only reads.</p>
     <ol class="steps qs">
       <li><div><p><strong>Unpack and verify.</strong></p>
-<pre><code>tar -xzf flow-agent-0.5.1.tar.gz -C /opt &amp;&amp; cd /opt/flow-agent-0.5.1
+<pre><code>tar -xzf flow-agent-0.6.0.tar.gz -C /opt &amp;&amp; cd /opt/flow-agent-0.6.0
 sha256sum -c SHA256SUMS</code></pre></div></li>
       <li><div><p><strong>Look first.</strong> Nothing is installed or sent.</p>
 <pre><code>./install.sh --check                                   <span class="c"># read-only: what works here; sends nothing</span>
@@ -436,8 +436,8 @@ sha256sum -c SHA256SUMS</code></pre></div></li>
       <li><div><p><strong>Register the host.</strong> Mandatory. Some visibility or microsegmentation consoles behind the collector record only the flows of IP addresses already in their inventory of hosts (workloads, managed or not); until the host is registered there, its flows reach the collector but that console drops them or does not show them. Register it as an unmanaged workload (a host without an agent of its own, registered by hand) with its real host name, operating system, and interfaces with their IP addresses:</p>
 <pre><code>/opt/flow-agent/flow-agent inventory --format text      <span class="c"># host name, management IP, controller, interfaces</span>
 /opt/flow-agent/flow-agent inventory --format csv-row   <span class="c"># one line per host: paste many under one header and import at once</span></code></pre>
-<pre class="wrap"><code>"web01","web01","eth0:192.0.2.50/24;eth1:198.51.100.50/24","Unmanaged. Facts read on the host by flow-agent 0.5.1 at 2026-12-01T15:00:00Z.","Rocky Linux 9.4 (Blue Onyx)","5.14.0-427.el9.x86_64 x86_64","flow-agent","web01/52:54:00:12:34:56","192.0.2.50","eth0","192.0.2.1","present","198.51.100.200",…</code></pre>
-<p class="note">flow-agent never writes to that console: a person or a separate script does the registration. Flows sent before it may never appear, so the host can be registered before installing (<code>--check</code> prints the same row). Field by field, and a loop for many hosts: <a href="../docs/user-guide-0.5.1_en.html#register">user guide, 3.5</a>.</p></div></li>
+<pre class="wrap"><code>"web01","web01","eth0:192.0.2.50/24;eth1:198.51.100.50/24","Unmanaged. Facts read on the host by flow-agent 0.6.0 at 2026-12-01T15:00:00Z.","Rocky Linux 9.4 (Blue Onyx)","5.14.0-427.el9.x86_64 x86_64","flow-agent","web01/52:54:00:12:34:56","192.0.2.50","eth0","192.0.2.1","present","198.51.100.200",…</code></pre>
+<p class="note">flow-agent never writes to that console: a person or a separate script does the registration. Flows sent before it may never appear, so the host can be registered before installing (<code>--check</code> prints the same row). Field by field, and a loop for many hosts: <a href="../docs/user-guide-0.6.0_en.html#register">user guide, 3.5</a>.</p></div></li>
     </ol>
 <pre><code>/opt/flow-agent/install.sh --status                    <span class="c"># status, version and origin; works after the package is deleted</span>
 /opt/flow-agent/install.sh --uninstall                 <span class="c"># stops and removes everything it installed</span></code></pre>
@@ -465,12 +465,12 @@ exporter.c.format    = sflow</code></pre>
   <div class="body">
     <div class="dl">
       <div>
-        <div class="name">flow-agent-0.5.1.tar.gz</div>
-        <div class="meta">3.0 MB · agent, console and update downloader for x86_64 and aarch64, installer, configuration, systemd unit, SysV script, signature<br>sha256 baea178e0317cc9d0408100d616e9eb3fcd45c8c7b7a522c4bdecb4997afec7c</div>
+        <div class="name">flow-agent-0.6.0.tar.gz</div>
+        <div class="meta">3.0 MB · agent, console and update downloader for x86_64 and aarch64, installer, configuration, systemd unit, SysV script, signature<br>sha256 9bad095843208f7fb3a8ce1f43dc4e05d90d479840f33bd97f36cab5f66e4664</div>
       </div>
-      <a class="btn solid" href="https://github.com/roschereric/flow-agent/raw/main/releases/0.5.1/flow-agent-0.5.1.tar.gz">Download</a>
+      <a class="btn solid" href="https://github.com/roschereric/flow-agent/raw/main/releases/0.6.0/flow-agent-0.6.0.tar.gz">Download</a>
     </div>
-    <p class="note" style="margin-top:14px">Release folder and checksum file: <a href="https://github.com/roschereric/flow-agent/tree/main/releases/0.5.1">releases/0.5.1</a>. Verify after download: <code>minisign -Vm SHA256SUMS -p minisign.pub</code> (the public key is in <a href="https://github.com/roschereric/flow-agent/blob/main/releases/minisign.pub">releases/minisign.pub</a>), then <code>sha256sum -c SHA256SUMS</code>.</p>
+    <p class="note" style="margin-top:14px">Release folder and checksum file: <a href="https://github.com/roschereric/flow-agent/tree/main/releases/0.6.0">releases/0.6.0</a>. Verify after download: <code>minisign -Vm SHA256SUMS -p minisign.pub</code> (the public key is in <a href="https://github.com/roschereric/flow-agent/blob/main/releases/minisign.pub">releases/minisign.pub</a>), then <code>sha256sum -c SHA256SUMS</code>.</p>
   </div>
 </section>
 
@@ -478,8 +478,8 @@ exporter.c.format    = sflow</code></pre>
   <div class="sec-head"><span class="num">07</span><h2 id="docs-h">Documentation</h2></div>
   <div class="body">
     <div class="docs">
-      <a href="../docs/user-guide-0.5.1_en.html"><span class="pnum">EN · HTML</span><h3>User guide</h3><p>Requirements, installation, every configuration key, formats, commands, startup checks, console, security, troubleshooting, limits.</p></a>
-      <a href="../docs/user-guide-0.5.1_es.html" hreflang="es"><span class="pnum">ES · HTML</span><h3 lang="es">Guía de usuario</h3><p lang="es">La misma guía, en español.</p></a>
+      <a href="../docs/user-guide-0.6.0_en.html"><span class="pnum">EN · HTML</span><h3>User guide</h3><p>Requirements, installation, every configuration key, formats, commands, startup checks, console, security, troubleshooting, limits.</p></a>
+      <a href="../docs/user-guide-0.6.0_es.html" hreflang="es"><span class="pnum">ES · HTML</span><h3 lang="es">Guía de usuario</h3><p lang="es">La misma guía, en español.</p></a>
       <a href="https://github.com/roschereric/flow-agent/blob/main/docs/OPERATIONS.md"><span class="pnum">EN · MARKDOWN</span><h3>Operations reference</h3><p>The complete behaviour in a precise, structured form, for people and automation that install, configure, verify or remove the agent.</p></a>
     </div>
   </div>
@@ -490,7 +490,7 @@ exporter.c.format    = sflow</code></pre>
 <footer>
   <div class="tblock">
     <div><span>Title</span><b>flow-agent</b></div>
-    <div><span>Rev</span><b>0.5.1</b></div>
+    <div><span>Rev</span><b>0.6.0</b></div>
     <div><span>Date</span><b>2026-11-30</b></div>
     <div><span>License</span><b><a href="https://github.com/roschereric/flow-agent/blob/main/LICENSE">Apache-2.0</a></b></div>
     <div><span>Source</span><b><a href="https://github.com/roschereric/flow-agent">GitHub</a></b></div>
